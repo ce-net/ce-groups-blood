@@ -1,0 +1,578 @@
+namespace ce_groups
+
+priv fn mk_workload(
+    id: str,
+    tenant: str,
+    replicas: u64,
+    prio: WorkloadPriority,
+    cpu: u64,
+    mem: u64,
+    gpu: u64,
+) -> WorkloadSpec {
+    WorkloadSpec {
+        workload_id: id.clone()
+        tenant_id: tenant.clone()
+        replicas: replicas
+        priority: prio
+        cpu_millicores: cpu
+        mem_mib: mem
+        gpu_vram_mib: gpu
+        preferred_regions: []
+        tolerations: []
+        anti_affinity_spread_zones: true
+        max_replicas_per_node: 1
+        isolation: default_hardened_isolation(tenant, id)
+    }
+}
+
+test "multi region scheduler deterministic bin packing and zone spread" {
+    let c1 = generate_multi_region_cluster("eu-global-mesh", 64)?
+    let c2 = generate_multi_region_cluster("eu-global-mesh", 64)?
+    let wl1 = mk_workload("api-edge", "tenant-alpha", 16, WorkloadPriority.P0Critical, 2000, 4096, 0)
+    let wl2 = mk_workload("api-edge", "tenant-alpha", 16, WorkloadPriority.P0Critical, 2000, 4096, 0)
+
+    let r1 = schedule_workload(mut c1, wl1)?
+    let r2 = schedule_workload(mut c2, wl2)?
+    assert(r1.ok)
+    assert(r1.placed_pods.len() == 16)
+    assert(r1.distinct_regions_used == 4)
+    assert(r1.distinct_zones_used == 16)
+    assert(r1.distinct_nodes_used == 16)
+    assert(r1.plan_cid.len() == 64)
+    assert(r1.plan_cid == r2.plan_cid)
+}
+
+test "scheduler filters unhealthy nodes taints and preferred geo regions" {
+    let nodes: Vec<ClusterNode> = [
+        ClusterNode {
+            node_id: "n-down", geo_region: "eu-north", zone_id: "eu-north-z0",
+            cpu_millicores_total: 8000, cpu_millicores_used: 0, mem_mib_total: 16384, mem_mib_used: 0,
+            gpu_vram_mib_total: 0, gpu_vram_mib_used: 0, pqc_rtt_ms: 5, taints: [], healthy: false
+        },
+        ClusterNode {
+            node_id: "n-tainted", geo_region: "eu-north", zone_id: "eu-north-z1",
+            cpu_millicores_total: 8000, cpu_millicores_used: 0, mem_mib_total: 16384, mem_mib_used: 0,
+            gpu_vram_mib_total: 24576, gpu_vram_mib_used: 0, pqc_rtt_ms: 8, taints: ["gpu-dedicated=true"], healthy: true
+        },
+        ClusterNode {
+            node_id: "n-us", geo_region: "us-east", zone_id: "us-east-z0",
+            cpu_millicores_total: 8000, cpu_millicores_used: 0, mem_mib_total: 16384, mem_mib_used: 0,
+            gpu_vram_mib_total: 0, gpu_vram_mib_used: 0, pqc_rtt_ms: 40, taints: [], healthy: true
+        },
+    ]
+    let cluster = new_cluster_state("taint-mesh", move nodes)?
+
+    // Without toleration for gpu-dedicated=true, eu-north has no eligible healthy node
+    let wl_no_tol = mk_workload("cpu-job", "tenant-a", 1, WorkloadPriority.P1Standard, 1000, 1024, 0)
+    wl_no_tol.preferred_regions = ["eu-north"]
+    let denied = try { schedule_workload(mut cluster, wl_no_tol)? }
+    if denied is .Err(e) { assert(e == OrchestrationError.NoEligibleNode) } else { assert(false) }
+
+    // Adding matching toleration schedules cleanly onto n-tainted
+    let wl_tol = mk_workload("gpu-job", "tenant-a", 1, WorkloadPriority.P0Critical, 2000, 4096, 8192)
+    wl_tol.preferred_regions = ["eu-north"]
+    wl_tol.tolerations = ["gpu-dedicated=true"]
+    let ok = schedule_workload(mut cluster, wl_tol)?
+    assert(ok.placed_pods.len() == 1)
+    assert(ok.placed_pods[0].node_id == "n-tainted")
+}
+
+test "scheduler anti affinity max replicas per node fails closed" {
+    let cluster = generate_multi_region_cluster("tiny-cluster", 4)?
+    let wl = mk_workload("quorum-db", "tenant-db", 5, WorkloadPriority.P0Critical, 1000, 1024, 0)
+    wl.max_replicas_per_node = 1
+
+    let res = try { schedule_workload(mut cluster, wl)? }
+    if res is .Err(e) { assert(e == OrchestrationError.AntiAffinityUnsatisfied) } else { assert(false) }
+    // Atomic rollback: zero partial pods committed
+    assert(cluster.pods.len() == 0)
+}
+
+test "scheduler priority preemption p0 evicts p2 batch cleanly" {
+    let nodes: Vec<ClusterNode> = [
+        ClusterNode {
+            node_id: "node-0", geo_region: "eu-north", zone_id: "eu-north-z0",
+            cpu_millicores_total: 4000, cpu_millicores_used: 0, mem_mib_total: 8192, mem_mib_used: 0,
+            gpu_vram_mib_total: 0, gpu_vram_mib_used: 0, pqc_rtt_ms: 10, taints: [], healthy: true
+        },
+        ClusterNode {
+            node_id: "node-1", geo_region: "eu-north", zone_id: "eu-north-z1",
+            cpu_millicores_total: 4000, cpu_millicores_used: 0, mem_mib_total: 8192, mem_mib_used: 0,
+            gpu_vram_mib_total: 0, gpu_vram_mib_used: 0, pqc_rtt_ms: 12, taints: [], healthy: true
+        },
+    ]
+    let cluster = new_cluster_state("preempt-cluster", move nodes)?
+
+    // Fill both nodes completely with P2Batch
+    let batch = mk_workload("nightly-batch", "tenant-batch", 2, WorkloadPriority.P2Batch, 4000, 8192, 0)
+    let r_batch = schedule_workload(mut cluster, batch)?
+    assert(r_batch.placed_pods.len() == 2)
+    assert(cluster.nodes[0].cpu_millicores_used == 4000)
+
+    // Schedule P0Critical -> must cleanly preempt P2Batch
+    let crit = mk_workload("market-core", "tenant-prod", 1, WorkloadPriority.P0Critical, 3000, 4096, 0)
+    let r_crit = schedule_workload(mut cluster, crit)?
+    assert(r_crit.ok)
+    assert(r_crit.placed_pods.len() == 1)
+    assert(r_crit.preemptions.len() == 1)
+    assert(r_crit.preemptions[0].evicted_priority == WorkloadPriority.P2Batch)
+    assert(r_crit.preemptions[0].preemptor_priority == WorkloadPriority.P0Critical)
+    assert(cluster.pods.len() == 2)
+}
+
+test "scheduler never preempts equal or higher priority workload" {
+    let nodes: Vec<ClusterNode> = [
+        ClusterNode {
+            node_id: "node-0", geo_region: "eu-north", zone_id: "eu-north-z0",
+            cpu_millicores_total: 4000, cpu_millicores_used: 0, mem_mib_total: 8192, mem_mib_used: 0,
+            gpu_vram_mib_total: 0, gpu_vram_mib_used: 0, pqc_rtt_ms: 10, taints: [], healthy: true
+        },
+    ]
+    let cluster = new_cluster_state("protected-cluster", move nodes)?
+    let crit1 = mk_workload("core-auth", "tenant-a", 1, WorkloadPriority.P0Critical, 4000, 8192, 0)
+    let _ = schedule_workload(mut cluster, crit1)?
+
+    // Equal priority P0Critical MUST NOT preempt P0Critical
+    let crit2 = mk_workload("core-billing", "tenant-b", 1, WorkloadPriority.P0Critical, 2000, 2048, 0)
+    let eq_deny = try { schedule_workload(mut cluster, crit2)? }
+    if eq_deny is .Err(e) { assert(e == OrchestrationError.PreemptionDenied) } else { assert(false) }
+
+    // Lower priority P1Standard MUST NOT preempt P0Critical
+    let std_wl = mk_workload("ops-indexer", "tenant-b", 1, WorkloadPriority.P1Standard, 1000, 1024, 0)
+    let lo_deny = try { schedule_workload(mut cluster, std_wl)? }
+    if lo_deny is .Err(e) { assert(e == OrchestrationError.PreemptionDenied) } else { assert(false) }
+    assert(cluster.pods.len() == 1)
+    assert(cluster.pods[0].workload_id == "core-auth")
+}
+
+test "scheduler insufficient capacity fails closed without corrupting cluster" {
+    let cluster = generate_multi_region_cluster("cap-check", 8)?
+    let huge = mk_workload("mega-llm", "tenant-ai", 1, WorkloadPriority.P0Critical, 2000, 4096, 999999)
+    let res = try { schedule_workload(mut cluster, huge)? }
+    if res is .Err(e) { assert(e == OrchestrationError.InsufficientCapacity) } else { assert(false) }
+    assert(cluster.pods.len() == 0)
+}
+
+test "hpa autoscales up and down strictly inside min max bounds" {
+    let policy = HpaPolicy {
+        workload_id: "gateway"
+        min_replicas: 2
+        max_replicas: 10
+        target_cpu_bps: 7000
+        target_mem_bps: 7500
+        tolerance_bps: 500
+        scale_up_cooldown_s: 60
+        scale_down_cooldown_s: 300
+        max_scale_step_up: 4
+        max_scale_step_down: 2
+    }
+
+    // High CPU (98%) -> scales up, bounded by max_scale_step_up
+    let up = evaluate_hpa(policy, HpaMetrics {
+        current_replicas: 4, observed_cpu_bps: 9800, observed_mem_bps: 5000,
+        now_s: 2000, last_scale_up_s: 1000, last_scale_down_s: 1000
+    })?
+    assert(up.action == HpaAction.ScaleUp)
+    assert(up.desired_replicas == 6)
+    assert(up.desired_replicas >= policy.min_replicas && up.desired_replicas <= policy.max_replicas)
+
+    // Extreme load clamped at max_replicas = 10
+    let clamped_up = evaluate_hpa(policy, HpaMetrics {
+        current_replicas: 9, observed_cpu_bps: 9900, observed_mem_bps: 9900,
+        now_s: 2000, last_scale_up_s: 1000, last_scale_down_s: 1000
+    })?
+    assert(clamped_up.desired_replicas == 10)
+
+    // Low load -> scales down gradually by max_scale_step_down = 2
+    let dn = evaluate_hpa(policy, HpaMetrics {
+        current_replicas: 6, observed_cpu_bps: 1500, observed_mem_bps: 1500,
+        now_s: 2000, last_scale_up_s: 1000, last_scale_down_s: 1000
+    })?
+    assert(dn.action == HpaAction.ScaleDown)
+    assert(dn.desired_replicas == 4)
+
+    // Invalid bounds rejected fail-closed
+    let bad_pol = HpaPolicy {
+        workload_id: "bad", min_replicas: 8, max_replicas: 4,
+        target_cpu_bps: 7000, target_mem_bps: 7500, tolerance_bps: 500,
+        scale_up_cooldown_s: 60, scale_down_cooldown_s: 300,
+        max_scale_step_up: 2, max_scale_step_down: 1
+    }
+    let bad_res = try {
+        evaluate_hpa(bad_pol, HpaMetrics {
+            current_replicas: 4, observed_cpu_bps: 5000, observed_mem_bps: 5000,
+            now_s: 2000, last_scale_up_s: 0, last_scale_down_s: 0
+        })?
+    }
+    if bad_res is .Err(e) { assert(e == OrchestrationError.AutoscalerBoundsInvalid) } else { assert(false) }
+}
+
+test "hpa tolerance deadband and cooldown stabilization prevent flapping" {
+    let policy = HpaPolicy {
+        workload_id: "edge-api"
+        min_replicas: 2
+        max_replicas: 20
+        target_cpu_bps: 7000
+        target_mem_bps: 7500
+        tolerance_bps: 500
+        scale_up_cooldown_s: 60
+        scale_down_cooldown_s: 300
+        max_scale_step_up: 4
+        max_scale_step_down: 2
+    }
+
+    // Small CPU wobble (72% vs 70% target -> ratio 10285 within +-500 bps tolerance)
+    let hold_tol = evaluate_hpa(policy, HpaMetrics {
+        current_replicas: 4, observed_cpu_bps: 7200, observed_mem_bps: 6800,
+        now_s: 5000, last_scale_up_s: 1000, last_scale_down_s: 1000
+    })?
+    assert(hold_tol.action == HpaAction.HoldWithinTolerance)
+    assert(hold_tol.desired_replicas == 4)
+
+    // Scale-up blocked while scale-up cooldown active (30s left)
+    let cd_up = evaluate_hpa(policy, HpaMetrics {
+        current_replicas: 4, observed_cpu_bps: 9500, observed_mem_bps: 6000,
+        now_s: 1030, last_scale_up_s: 1000, last_scale_down_s: 500
+    })?
+    assert(cd_up.action == HpaAction.HoldCooldown)
+    assert(cd_up.cooldown_remaining_s == 30)
+    assert(cd_up.desired_replicas == 4)
+
+    // Scale-down blocked right after a scale-up (anti-flapping stabilization window)
+    let cd_dn = evaluate_hpa(policy, HpaMetrics {
+        current_replicas: 6, observed_cpu_bps: 1000, observed_mem_bps: 1000,
+        now_s: 1120, last_scale_up_s: 1000, last_scale_down_s: 500
+    })?
+    assert(cd_dn.action == HpaAction.HoldCooldown)
+    assert(cd_dn.cooldown_remaining_s == 180)
+    assert(cd_dn.desired_replicas == 6)
+}
+
+test "canary progressive rollout 10 25 50 100 promotes deterministically" {
+    let stable_cid = blake3_hex_str("plan-v1.0.1", 32)
+    let cand_cid = blake3_hex_str("plan-v1.1.0", 32)
+    let slo = CanarySloGate { max_error_bps: 50, max_p99_ms: 120, min_sample_requests: 500 }
+
+    let r0 = start_canary_rollout("group-new-internet-os", stable_cid, cand_cid, slo)?
+    assert(r0.current_weight_pct == 10)
+    assert(r0.state == CanaryState.InProgress)
+
+    // Insufficient sample count holds safely at 10%
+    let r_hold = evaluate_canary_step(r0, CanaryObservation {
+        observed_error_bps: 5, observed_p99_ms: 40, sample_requests: 120, healthy_pods: 4, target_pods: 4
+    })?
+    assert(r_hold.current_weight_pct == 10)
+    assert(r_hold.state == CanaryState.InProgress)
+
+    // 10% -> 25% -> 50% -> 100%
+    let r25 = evaluate_canary_step(r_hold, CanaryObservation {
+        observed_error_bps: 10, observed_p99_ms: 55, sample_requests: 1200, healthy_pods: 4, target_pods: 4
+    })?
+    assert(r25.current_weight_pct == 25)
+    assert(r25.state == CanaryState.InProgress)
+
+    let r50 = evaluate_canary_step(r25, CanaryObservation {
+        observed_error_bps: 12, observed_p99_ms: 62, sample_requests: 2500, healthy_pods: 4, target_pods: 4
+    })?
+    assert(r50.current_weight_pct == 50)
+    assert(r50.state == CanaryState.InProgress)
+
+    let r100 = evaluate_canary_step(r50, CanaryObservation {
+        observed_error_bps: 8, observed_p99_ms: 58, sample_requests: 5000, healthy_pods: 4, target_pods: 4
+    })?
+    assert(r100.current_weight_pct == 100)
+    assert(r100.state == CanaryState.Promoted)
+    assert(r100.active_plan_cid == cand_cid)
+    assert(r100.receipt_cid.len() == 64)
+}
+
+test "canary automatic fail closed rollback on error rate and p99 slo breach" {
+    let stable_cid = blake3_hex_str("stable-plan-cid", 32)
+    let cand_cid = blake3_hex_str("bad-candidate-cid", 32)
+    let slo = CanarySloGate { max_error_bps: 50, max_p99_ms: 100, min_sample_requests: 200 }
+
+    // Error rate breach at 25% automatically rolls back to stable_plan_cid
+    let r0 = start_canary_rollout("group-global-supercomputer", stable_cid, cand_cid, slo)?
+    let r25 = evaluate_canary_step(r0, CanaryObservation {
+        observed_error_bps: 10, observed_p99_ms: 45, sample_requests: 500, healthy_pods: 6, target_pods: 6
+    })?
+    assert(r25.current_weight_pct == 25)
+    let rb_err = evaluate_canary_step(r25, CanaryObservation {
+        observed_error_bps: 240, observed_p99_ms: 60, sample_requests: 400, healthy_pods: 6, target_pods: 6
+    })?
+    assert(rb_err.state == CanaryState.RolledBack)
+    assert(rb_err.current_weight_pct == 0)
+    assert(rb_err.active_plan_cid == stable_cid)
+    assert(rb_err.rollback_reason.contains("SLO_ERROR_RATE_BREACH"))
+
+    // p99 latency breach at 10% automatically rolls back to stable_plan_cid
+    let r0b = start_canary_rollout("group-global-supercomputer", stable_cid, cand_cid, slo)?
+    let rb_p99 = evaluate_canary_step(r0b, CanaryObservation {
+        observed_error_bps: 0, observed_p99_ms: 340, sample_requests: 500, healthy_pods: 6, target_pods: 6
+    })?
+    assert(rb_p99.state == CanaryState.RolledBack)
+    assert(rb_p99.current_weight_pct == 0)
+    assert(rb_p99.active_plan_cid == stable_cid)
+    assert(rb_p99.rollback_reason.contains("SLO_P99_LATENCY_BREACH"))
+}
+
+test "boundary 1 wasm sandbox enforces fuel memory wall clock and denies host fs" {
+    let p = default_hardened_isolation("tenant-a", "wasm-worker")
+    let audit = verify_isolation_profile(p)?
+    assert(audit.boundaries_verified == 5)
+    check_wasm_execution_budget(p.wasm_sandbox, 100000000, 128, 5000, false)?
+
+    // Host filesystem flag denied fail-closed
+    let bad_fs = default_hardened_isolation("tenant-a", "wasm-worker")
+    bad_fs.wasm_sandbox.allow_host_fs = true
+    let r_fs = try { verify_isolation_profile(bad_fs)? }
+    if r_fs is .Err(e) { assert(e == OrchestrationError.HostFsDenied) } else { assert(false) }
+
+    // Runtime host filesystem attempt denied fail-closed
+    let rt_fs = try { check_wasm_execution_budget(p.wasm_sandbox, 1000, 16, 10, true)? }
+    if rt_fs is .Err(e) { assert(e == OrchestrationError.HostFsDenied) } else { assert(false) }
+
+    // Fuel, linear memory, and wall-clock overruns fail closed with SandboxLimitExceeded
+    let rt_fuel = try { check_wasm_execution_budget(p.wasm_sandbox, p.wasm_sandbox.max_fuel + 1, 16, 10, false)? }
+    if rt_fuel is .Err(e) { assert(e == OrchestrationError.SandboxLimitExceeded) } else { assert(false) }
+
+    let rt_mem = try { check_wasm_execution_budget(p.wasm_sandbox, 1000, p.wasm_sandbox.max_linear_mem_mib + 1, 10, false)? }
+    if rt_mem is .Err(e) { assert(e == OrchestrationError.SandboxLimitExceeded) } else { assert(false) }
+
+    let rt_wall = try { check_wasm_execution_budget(p.wasm_sandbox, 1000, 16, p.wasm_sandbox.max_wall_clock_ms + 1, false)? }
+    if rt_wall is .Err(e) { assert(e == OrchestrationError.SandboxLimitExceeded) } else { assert(false) }
+}
+
+test "boundary 2 linux namespaces and cgroups block privileged escapes" {
+    let priv_esc = default_hardened_isolation("tenant-a", "container-x")
+    priv_esc.linux_ns_cgroup.privileged = true
+    let r_priv = try { verify_isolation_profile(priv_esc)? }
+    if r_priv is .Err(e) { assert(e == OrchestrationError.PrivilegedContainerDenied) } else { assert(false) }
+
+    let no_net_ns = default_hardened_isolation("tenant-a", "container-x")
+    no_net_ns.linux_ns_cgroup.net_ns = false
+    let r_ns = try { verify_isolation_profile(no_net_ns)? }
+    if r_ns is .Err(e) { assert(e == OrchestrationError.MissingNamespaceIsolation) } else { assert(false) }
+
+    let bad_cg = default_hardened_isolation("tenant-a", "container-x")
+    bad_cg.linux_ns_cgroup.cgroup_mem_mib_cap = 0
+    let r_cg = try { verify_isolation_profile(bad_cg)? }
+    if r_cg is .Err(e) { assert(e == OrchestrationError.CgroupLimitInvalid) } else { assert(false) }
+}
+
+test "boundary 3 zero trust east west requires mutual attenuated ed25519 grants" {
+    let src = default_hardened_isolation("tenant-alpha", "orders-api")
+    let dst = default_hardened_isolation("tenant-beta", "ledger-core")
+
+    // Default-deny blocks undeclared cross-tenant packet
+    let denied0 = try { authorize_east_west_packet(src, dst, EdgeRight.CapInvoke, 1798595000, 1798594000)? }
+    if denied0 is .Err(e) { assert(e == OrchestrationError.CrossTenantTrafficDenied) } else { assert(false) }
+
+    // Unilateral grant (ONLY source holds it) MUST STILL FAIL CLOSED
+    let peers = EastWestPeerSpec {
+        source_tenant_id: "tenant-alpha"
+        source_workload_id: "orders-api"
+        target_tenant_id: "tenant-beta"
+        target_workload_id: "ledger-core"
+    }
+    let grant = synthesize_east_west_grant(
+        peers,
+        [EdgeRight.CapRead, EdgeRight.CapInvoke],
+        3600,
+    )?
+    let src_only = default_hardened_isolation("tenant-alpha", "orders-api")
+    src_only.net_policy.allowed_peers.push(grant)
+    let denied_uni = try { authorize_east_west_packet(src_only, dst, EdgeRight.CapInvoke, 1798595000, 1798594000)? }
+    if denied_uni is .Err(e) { assert(e == OrchestrationError.CrossTenantTrafficDenied) } else { assert(false) }
+
+    // Mutual grant on BOTH tenants allows declared right within TTL
+    let grant_dst = synthesize_east_west_grant(
+        peers,
+        [EdgeRight.CapRead, EdgeRight.CapInvoke],
+        3600,
+    )?
+    let dst_both = default_hardened_isolation("tenant-beta", "ledger-core")
+    dst_both.net_policy.allowed_peers.push(grant_dst)
+    let ok_pkt = authorize_east_west_packet(src_only, dst_both, EdgeRight.CapInvoke, 1798595000, 1798594000)?
+    assert(ok_pkt.allowed)
+    assert(ok_pkt.signature_scheme == "ed25519-attenuated-v1")
+    assert(ok_pkt.receipt_cid.len() == 64)
+
+    // Widened right (CapAdmin) or expired TTL STILL FAIL CLOSED
+    let denied_right = try { authorize_east_west_packet(src_only, dst_both, EdgeRight.CapAdmin, 1798595000, 1798594000)? }
+    if denied_right is .Err(e) { assert(e == OrchestrationError.CrossTenantTrafficDenied) } else { assert(false) }
+
+    let denied_exp = try { authorize_east_west_packet(src_only, dst_both, EdgeRight.CapInvoke, 1798599999, 1798594000)? }
+    if denied_exp is .Err(e) { assert(e == OrchestrationError.CrossTenantTrafficDenied) } else { assert(false) }
+}
+
+test "boundary 4 secret egress fence blocks all ten secret families" {
+    let p = default_hardened_isolation("tenant-sec", "egress-svc")
+    let sk_p = "sk"
+    let gh_p = "gh"
+    let git_p = "github"
+    let aws_p = "AK"
+    let sl_p = "xo"
+    let gcp_p = "AI"
+    let gl_p = "gl"
+    let pem_p = "BEGIN "
+    let bear_p = "Bear"
+    let pw_p = "pass"
+    let secrets: Vec<str> = [
+        "$sk_p-proj-1234567890",
+        "${gh_p}p_1234567890abcdef",
+        "${git_p}_pat_11ABCDEF",
+        "${aws_p}IAIOSFODNN7EXAMPLE",
+        "${sl_p}xb-12345-67890",
+        "${gcp_p}zaSyD-123456789",
+        "${gl_p}pat-1234567890",
+        "-----${pem_p}PRIVATE KEY-----",
+        "${bear_p}er eyJhbGciOiJIUzI1NiJ9",
+        "${pw_p}word=topsecret",
+    ]
+    for i in 0..secrets.len() {
+        let eg = try { scan_workload_egress(p, secrets[i])? }
+        if eg is .Err(e) { assert(e == OrchestrationError.SecretRejected) } else { assert(false) }
+    }
+
+    // Secret injected into workload env var fails isolation audit fail-closed
+    let bad_env = default_hardened_isolation("tenant-sec", "egress-svc")
+    bad_env.secret_fence.env_vars.push(ConfigParam { key: "API_TOKEN", value: "${gh_p}p_leaked_in_env" })
+    let env_res = try { verify_isolation_profile(bad_env)? }
+    if env_res is .Err(e) { assert(e == OrchestrationError.SecretRejected) } else { assert(false) }
+}
+
+test "boundary 5 hardware passkey fence blocks all four locks from isolated workloads" {
+    let p = default_hardened_isolation("tenant-fin", "auto-trader")
+    let locks: Vec<PasskeyLock> = [
+        PasskeyLock.Pay,
+        PasskeyLock.SignLegal,
+        PasskeyLock.PermanentDelete,
+        PasskeyLock.ExternalSend,
+    ]
+    for i in 0..locks.len() {
+        // Isolated workload cannot invoke any of the 4 locked operations without ce://approve passkey sig
+        let blocked = try { enforce_workload_passkey_fence(p, locks[i], "")? }
+        if blocked is .Err(e) { assert(e == OrchestrationError.PasskeyRequired) } else { assert(false) }
+
+        // Even requesting a passkey lock inside an isolated workload profile fails closed
+        let req_p = default_hardened_isolation("tenant-fin", "auto-trader")
+        req_p.passkey_fence.requested_locks.push(locks[i])
+        let prof_blocked = try { verify_isolation_profile(req_p)? }
+        if prof_blocked is .Err(e) { assert(e == OrchestrationError.PasskeyRequired) } else { assert(false) }
+
+        // Hardware passkey receipt from ce://approve passes runtime gate
+        enforce_workload_passkey_fence(p, locks[i], "passkey:ce://approve/touchid-9901")?
+    }
+}
+
+test "scheduler rejects workloads failing any isolation boundary before placement" {
+    let cluster = generate_multi_region_cluster("secure-mesh", 8)?
+    let bad_wl = mk_workload("escape-pod", "tenant-evil", 2, WorkloadPriority.P0Critical, 1000, 1024, 0)
+    bad_wl.isolation.linux_ns_cgroup.privileged = true
+
+    let res = try { schedule_workload(mut cluster, bad_wl)? }
+    if res is .Err(e) { assert(e == OrchestrationError.PrivilegedContainerDenied) } else { assert(false) }
+    assert(cluster.pods.len() == 0)
+}
+
+test "1024 node multi region scheduling and zero cross tenant leakage stress test" {
+    let cluster = generate_multi_region_cluster("planetary-k8s-1024", 1024)?
+    assert(cluster.nodes.len() == 1024)
+
+    // Schedule 4 independent tenants across all 1,024 nodes (4 regions x 16 availability zones)
+    let wl_t1 = mk_workload("market-edge", "tenant-market", 64, WorkloadPriority.P0Critical, 2000, 4096, 0)
+    let wl_t2 = mk_workload("trana-bus", "tenant-trana", 48, WorkloadPriority.P0Critical, 2000, 4096, 0)
+    let wl_t3 = mk_workload("gpu-infer", "tenant-compute", 32, WorkloadPriority.P1Standard, 4000, 8192, 12288)
+    let wl_t4 = mk_workload("index-batch", "tenant-archive", 64, WorkloadPriority.P2Batch, 2000, 4096, 0)
+
+    let r1 = schedule_workload(mut cluster, wl_t1)?
+    let r2 = schedule_workload(mut cluster, wl_t2)?
+    let r3 = schedule_workload(mut cluster, wl_t3)?
+    let r4 = schedule_workload(mut cluster, wl_t4)?
+
+    assert(r1.total_cluster_nodes == 1024)
+    assert(r1.healthy_nodes == 1024)
+    assert(r1.distinct_regions_used == 4)
+    assert(r1.distinct_zones_used == 16)
+    assert(r1.distinct_nodes_used == 64)
+    assert(r1.plan_cid.len() == 64)
+    assert(r2.distinct_zones_used == 16)
+    assert(r3.placed_pods.len() == 32)
+    assert(r4.placed_pods.len() == 64)
+    assert(cluster.pods.len() == 208)
+
+    // Exhaustive cross-tenant East-West zero-leakage matrix across all 4 tenants (12 directed pairs)
+    // ONLY (tenant-market/market-edge -> tenant-trana/trana-bus) has a mutual Ed25519 grant!
+    let p_m = default_hardened_isolation("tenant-market", "market-edge")
+    let p_t = default_hardened_isolation("tenant-trana", "trana-bus")
+    let p_c = default_hardened_isolation("tenant-compute", "gpu-infer")
+    let p_a = default_hardened_isolation("tenant-archive", "index-batch")
+
+    let peers_mt = EastWestPeerSpec {
+        source_tenant_id: "tenant-market"
+        source_workload_id: "market-edge"
+        target_tenant_id: "tenant-trana"
+        target_workload_id: "trana-bus"
+    }
+    let g_mt = synthesize_east_west_grant(peers_mt, [EdgeRight.CapInvoke], 3600)?
+    let g_mt_copy = synthesize_east_west_grant(peers_mt, [EdgeRight.CapInvoke], 3600)?
+    p_m.net_policy.allowed_peers.push(g_mt)
+    p_t.net_policy.allowed_peers.push(g_mt_copy)
+
+    let profiles: Vec<IsolationProfile> = [p_m, p_t, p_c, p_a]
+    let allowed_count: u64 = 0
+    let denied_count: u64 = 0
+    for i in 0..profiles.len() {
+        for j in 0..profiles.len() {
+            if i == j {
+                continue
+            }
+            let pkt = try { authorize_east_west_packet(profiles[i], profiles[j], EdgeRight.CapInvoke, 1798595000, 1798594000)? }
+            if i == 0 && j == 1 {
+                assert(pkt.is_ok())
+                allowed_count += 1
+            } else {
+                if pkt is .Err(e) {
+                    assert(e == OrchestrationError.CrossTenantTrafficDenied)
+                    denied_count += 1
+                } else {
+                    assert(false)
+                }
+            }
+        }
+    }
+    assert(allowed_count == 1)
+    assert(denied_count == 11)
+}
+
+test "4096 node planetary scale scheduling verifies capacity and zone spread" {
+    let cluster = generate_multi_region_cluster("planetary-k8s-4096", 4096)?
+    assert(cluster.nodes.len() == 4096)
+    let wl = mk_workload("global-router", "tenant-net", 32, WorkloadPriority.P0Critical, 2000, 4096, 0)
+    let rec = schedule_workload(mut cluster, wl)?
+    assert(rec.ok)
+    assert(rec.total_cluster_nodes == 4096)
+    assert(rec.placed_pods.len() == 32)
+    assert(rec.distinct_regions_used == 4)
+    assert(rec.distinct_zones_used == 16)
+    assert(rec.distinct_nodes_used == 32)
+    assert(rec.plan_cid.len() == 64)
+}
+
+test "end to end self check receipt verifies groups orchestration canary and isolation" {
+    let rcpt = run_self_check()?
+    assert(rcpt.ok)
+    assert(rcpt.version == "1.1.0")
+    assert(rcpt.flagship_count == 5)
+    assert(rcpt.cycle_blocked)
+    assert(rcpt.undeclared_edge_blocked)
+    assert(rcpt.escalation_blocked)
+    assert(rcpt.secret_blocked)
+    assert(rcpt.paid_passkey_blocked)
+    assert(rcpt.rollback_verified)
+    assert(rcpt.orchestration_cluster_nodes == 1024)
+    assert(rcpt.orchestration_plan_cid.len() == 64)
+    assert(rcpt.canary_rollback_verified)
+    assert(rcpt.five_boundary_isolation_verified)
+}

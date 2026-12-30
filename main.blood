@@ -22,9 +22,13 @@ pub struct SelfCheckReceipt {
     pub secret_blocked: bool
     pub paid_passkey_blocked: bool
     pub rollback_verified: bool
+    pub orchestration_cluster_nodes: u64
+    pub orchestration_plan_cid: str
+    pub canary_rollback_verified: bool
+    pub five_boundary_isolation_verified: bool
 }
 
-priv fn run_self_check() -> SelfCheckReceipt fails { GroupError } {
+pub fn run_self_check() -> SelfCheckReceipt fails { GroupError } {
     let now_s: u64 = 1798592000
     let reg = new_group_registry()
     let catalog = flagship_groups_catalog()
@@ -145,8 +149,77 @@ priv fn run_self_check() -> SelfCheckReceipt fails { GroupError } {
     let rb = rollback_group(mut reg, "paid-mesh", r1.group_cid)?
     let rollback_verified = rb.ok && rb.restored_group_cid == r1.group_cid
 
+    // Large-scale orchestration + canary rollback + 5-boundary isolation proof
+    let orch_cluster = generate_multi_region_cluster("ce-groups-selfcheck-1024", 1024) catch {
+        _ => fail .InvalidInput
+    }
+    let orch_wl = WorkloadSpec {
+        workload_id: "groups-ingress"
+        tenant_id: "tenant-core"
+        replicas: 16
+        priority: WorkloadPriority.P0Critical
+        cpu_millicores: 2000
+        mem_mib: 4096
+        gpu_vram_mib: 0
+        preferred_regions: []
+        tolerations: []
+        anti_affinity_spread_zones: true
+        max_replicas_per_node: 1
+        isolation: default_hardened_isolation("tenant-core", "groups-ingress")
+    }
+    let orch_plan = schedule_workload(mut orch_cluster, orch_wl) catch {
+        _ => fail .InvalidInput
+    }
+    let slo = CanarySloGate { max_error_bps: 50, max_p99_ms: 120, min_sample_requests: 200 }
+    let c0 = start_canary_rollout("group-new-internet-os", plan.deployment_plan_cid, orch_plan.plan_cid, slo) catch {
+        _ => fail .InvalidInput
+    }
+    let c_rb = evaluate_canary_step(c0, CanaryObservation {
+        observed_error_bps: 250, observed_p99_ms: 80, sample_requests: 400, healthy_pods: 4, target_pods: 4
+    }) catch {
+        _ => fail .InvalidInput
+    }
+    let canary_rollback_verified = c_rb.state == CanaryState.RolledBack && c_rb.active_plan_cid == plan.deployment_plan_cid
+
+    let iso_a = default_hardened_isolation("tenant-a", "svc-a")
+    let iso_b = default_hardened_isolation("tenant-b", "svc-b")
+    let ew_deny = try { authorize_east_west_packet(iso_a, iso_b, EdgeRight.CapInvoke, now_s, now_s)? }
+    let ew_blocked = if ew_deny is .Err(e) { e == OrchestrationError.CrossTenantTrafficDenied } else { false }
+    let peers_ab = EastWestPeerSpec {
+        source_tenant_id: "tenant-a"
+        source_workload_id: "svc-a"
+        target_tenant_id: "tenant-b"
+        target_workload_id: "svc-b"
+    }
+    let ew_grant = synthesize_east_west_grant(peers_ab, [EdgeRight.CapInvoke], 3600) catch {
+        _ => fail .InvalidInput
+    }
+    let ew_grant_ok = ew_grant.chain_cid.len() == 64
+    let wasm_ok = try { check_wasm_execution_budget(iso_a.wasm_sandbox, 50000000, 64, 1500, false)? }
+    let wasm_fs_deny = try { check_wasm_execution_budget(iso_a.wasm_sandbox, 1000, 16, 10, true)? }
+    let wasm_verified = wasm_ok.is_ok() && (if wasm_fs_deny is .Err(e) { e == OrchestrationError.HostFsDenied } else { false })
+    let egress_ok = try { scan_workload_egress(iso_a, "clean telemetry frame")? }
+    let egress_deny = try { scan_workload_egress(iso_a, "$sk_p-proj-egress9999")? }
+    let egress_verified = egress_ok.is_ok() && (if egress_deny is .Err(e) { e == OrchestrationError.SecretRejected } else { false })
+    let hpa_pol = HpaPolicy {
+        workload_id: "groups-ingress", min_replicas: 2, max_replicas: 32,
+        target_cpu_bps: 7000, target_mem_bps: 7500, tolerance_bps: 500,
+        scale_up_cooldown_s: 60, scale_down_cooldown_s: 300,
+        max_scale_step_up: 4, max_scale_step_down: 2
+    }
+    let hpa_dec = evaluate_hpa(hpa_pol, HpaMetrics {
+        current_replicas: 4, observed_cpu_bps: 9200, observed_mem_bps: 6000,
+        now_s: now_s, last_scale_up_s: now_s - 120, last_scale_down_s: now_s - 600
+    }) catch {
+        _ => fail .InvalidInput
+    }
+    let hpa_verified = hpa_dec.action == HpaAction.ScaleUp && hpa_dec.desired_replicas == 6
+    let pk_deny = try { enforce_workload_passkey_fence(iso_a, PasskeyLock.Pay, "")? }
+    let pk_blocked = if pk_deny is .Err(e) { e == OrchestrationError.PasskeyRequired } else { false }
+    let five_boundary_isolation_verified = ew_blocked && ew_grant_ok && wasm_verified && egress_verified && hpa_verified && pk_blocked && orch_plan.distinct_zones_used == 16
+
     SelfCheckReceipt {
-        ok: cycle_blocked && undeclared_edge_blocked && escalation_blocked && secret_blocked && paid_passkey_blocked && rollback_verified
+        ok: cycle_blocked && undeclared_edge_blocked && escalation_blocked && secret_blocked && paid_passkey_blocked && rollback_verified && canary_rollback_verified && five_boundary_isolation_verified
         cell: GROUPS_CELL_ID.clone()
         protocol: GROUPS_PROTOCOL_VERSION.clone()
         version: GROUPS_ENGINE_VERSION.clone()
@@ -166,6 +239,10 @@ priv fn run_self_check() -> SelfCheckReceipt fails { GroupError } {
         secret_blocked: secret_blocked
         paid_passkey_blocked: paid_passkey_blocked
         rollback_verified: rollback_verified
+        orchestration_cluster_nodes: orch_plan.total_cluster_nodes
+        orchestration_plan_cid: orch_plan.plan_cid.clone()
+        canary_rollback_verified: canary_rollback_verified
+        five_boundary_isolation_verified: five_boundary_isolation_verified
     }
 }
 

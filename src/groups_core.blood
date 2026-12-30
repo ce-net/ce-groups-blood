@@ -1,7 +1,7 @@
 namespace ce_groups
 
 pub const GROUPS_PROTOCOL_VERSION: str = "CE-GROUPS-AGGREGATOR-1.0"
-pub const GROUPS_ENGINE_VERSION: str = "1.0.0"
+pub const GROUPS_ENGINE_VERSION: str = "1.1.0"
 pub const GROUPS_CELL_ID: str = "cell:ce.groups@1.0.0"
 pub const GROUPS_APPROVE_URI: str = "ce://approve"
 pub const GROUPS_MARKET_URI: str = "ce://market"

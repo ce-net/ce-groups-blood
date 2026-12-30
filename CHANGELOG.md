@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.1.0] - 2026-12-30
+
+### Added
+- Pure Blood `0.0.26` Large-Scale Network Orchestration & 5-Boundary Multi-Tenant Isolation Engine (`src/kube_orchestrator_isolation.blood` + `src/kube_orchestrator_isolation_tests.blood`):
+  - **Multi-Region Cluster Scheduler (`1,000-10,000+` Nodes):** Per-node `cpu_millicores`, `mem_mib`, `gpu_vram_mib`, `geo_region`, `zone_id`, `pqc_rtt_ms`, `taints`, and `healthy` accounting; deterministic best-fit bin-packing with anti-affinity zone spread; strict priority preemption (`P0Critical` evicts `P2Batch` cleanly, NEVER preempts equal/higher priority -> `PreemptionDenied`); atomic failure rollback; deterministic `BLAKE3` `SchedulePlanReceipt`.
+  - **Bounded HPA Autoscaler & Progressive Canary SLO Rollback:** Integer-arithmetic HPA (`min_replicas <= desired <= max_replicas`) with deadband tolerance and cooldown anti-flapping stabilization (`HoldWithinTolerance`, `HoldCooldown`); staged `10% -> 25% -> 50% -> 100%` canary promotion gated by `max_error_bps`, `max_p99_ms`, and `min_sample_requests` with automatic fail-closed rollback to the verified `stable_plan_cid` on SLO breach.
+  - **5-Boundary Multi-Tenant Isolation Engine (`IsolationProfile`):**
+    1. `WasmSandbox` (hard fuel, linear memory, wall-clock caps + zero host FS -> `SandboxLimitExceeded`, `HostFsDenied`)
+    2. `LinuxNamespaceCgroup` (mandatory PID/NET/MNT/IPC/UTS + non-privileged + cgroup caps -> `PrivilegedContainerDenied`, `MissingNamespaceIsolation`, `CgroupLimitInvalid`)
+    3. `ZeroTrustNetworkPolicy` (default-deny East-West requiring mutual attenuated `ed25519-attenuated-v1` grants on BOTH tenants -> `CrossTenantTrafficDenied`)
+    4. `SecretEgressFence` (10-family secret/PII scanner on env vars, egress hosts, and payloads -> `SecretRejected`)
+    5. `HardwarePasskeyFence` (`Pay`, `SignLegal`, `PermanentDelete`, `ExternalSend` strictly blocked from isolated workloads -> `PasskeyRequired` -> `ce://approve`)
+- `37/37` Pure Blood `0.0.26` VM tests passing (`18` core + `19` orchestration/HPA/canary-rollback/5-boundary-isolation/1,024-node & 4,096-node stress tests), `0` lint findings.
+- Upgraded live `ce://groups` web UI in-place (`Orbitron`/`Oxanium`/`JetBrains Mono`, zero box overflow) with interactive Cluster Scheduler & 16-Zone Spread / HPA Gauge, Progressive Canary Rollout & Auto SLO Rollback simulator, and 5-Boundary Multi-Tenant Isolation & East-West `CrossTenantTrafficDenied` proof matrix while preserving 100% of existing topology graph & 5 flagship bundles.
+
+### Rollback Target
+- Previous verified release: `v1.0.1` (`41c7267`).
+- Exact rollback command: `git checkout v1.0.1`
+
 ## [1.0.1] - 2026-12-30
 
 ### Changed

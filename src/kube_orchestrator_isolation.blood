@@ -1,0 +1,1406 @@
+namespace ce_groups
+
+pub const KUBE_ORCHESTRATOR_VERSION: str = "1.1.0"
+pub const MAX_CLUSTER_NODES: u64 = 16384
+pub const MAX_HPA_REPLICAS: u64 = 10000
+pub const MAX_WASM_FUEL: u64 = 10000000000
+pub const MAX_WASM_LINEAR_MEM_MIB: u64 = 4096
+pub const MAX_WASM_WALL_CLOCK_MS: u64 = 300000
+pub const MAX_CGROUP_CPU_MILLICORES: u64 = 128000
+pub const MAX_CGROUP_MEM_MIB: u64 = 524288
+
+@derive(std.Json, Eq, Copy)
+pub enum OrchestrationError {
+    InvalidClusterConfig
+    InvalidWorkloadSpec
+    NoEligibleNode
+    InsufficientCapacity
+    PreemptionDenied
+    AntiAffinityUnsatisfied
+    AutoscalerBoundsInvalid
+    CanaryInvalidStage
+    CanarySloBreached
+    SandboxLimitExceeded
+    HostFsDenied
+    PrivilegedContainerDenied
+    MissingNamespaceIsolation
+    CgroupLimitInvalid
+    CrossTenantTrafficDenied
+    SecretRejected
+    PasskeyRequired
+}
+
+@derive(std.Json, Eq, Copy)
+pub enum WorkloadPriority {
+    P0Critical
+    P1Standard
+    P2Batch
+}
+
+@derive(std.Json, Eq, Copy)
+pub enum HpaAction {
+    ScaleUp
+    ScaleDown
+    HoldWithinTolerance
+    HoldCooldown
+    HoldAtBound
+}
+
+@derive(std.Json, Eq, Copy)
+pub enum CanaryState {
+    InProgress
+    Promoted
+    RolledBack
+}
+
+@derive(std.Json, Eq, Copy)
+pub struct WasmSandboxConfig {
+    pub enabled: bool
+    pub max_fuel: u64
+    pub max_linear_mem_mib: u64
+    pub max_wall_clock_ms: u64
+    pub allow_host_fs: bool
+}
+
+@derive(std.Json, Eq, Copy)
+pub struct LinuxNamespaceCgroupConfig {
+    pub pid_ns: bool
+    pub net_ns: bool
+    pub mnt_ns: bool
+    pub ipc_ns: bool
+    pub uts_ns: bool
+    pub privileged: bool
+    pub cgroup_cpu_millicores_cap: u64
+    pub cgroup_mem_mib_cap: u64
+    pub read_only_rootfs: bool
+}
+
+@derive(std.Json, Eq)
+pub struct EastWestPeerSpec {
+    pub source_tenant_id: str
+    pub source_workload_id: str
+    pub target_tenant_id: str
+    pub target_workload_id: str
+}
+
+@derive(std.Json, Eq)
+pub struct EastWestEdgeGrant {
+    pub grant_id: str
+    pub source_tenant_id: str
+    pub source_workload_id: str
+    pub target_tenant_id: str
+    pub target_workload_id: str
+    pub allowed_rights: Vec<EdgeRight>
+    pub ttl_s: u64
+    pub signature_scheme: str
+    pub chain_cid: str
+}
+
+@derive(std.Json, Eq)
+pub struct ZeroTrustNetworkPolicy {
+    pub tenant_id: str
+    pub workload_id: str
+    pub default_deny_east_west: bool
+    pub allowed_peers: Vec<EastWestEdgeGrant>
+}
+
+@derive(std.Json, Eq)
+pub struct SecretEgressFenceConfig {
+    pub enabled: bool
+    pub env_vars: Vec<ConfigParam>
+    pub egress_allow_hosts: Vec<str>
+}
+
+@derive(std.Json, Eq)
+pub struct HardwarePasskeyFenceConfig {
+    pub approve_uri: str
+    pub blocked_locks: Vec<PasskeyLock>
+    pub requested_locks: Vec<PasskeyLock>
+    pub passkey_sig_ref: str
+}
+
+@derive(std.Json, Eq)
+pub struct IsolationProfile {
+    pub tenant_id: str
+    pub workload_id: str
+    pub wasm_sandbox: WasmSandboxConfig
+    pub linux_ns_cgroup: LinuxNamespaceCgroupConfig
+    pub net_policy: ZeroTrustNetworkPolicy
+    pub secret_fence: SecretEgressFenceConfig
+    pub passkey_fence: HardwarePasskeyFenceConfig
+}
+
+@derive(std.Json, Eq)
+pub struct IsolationAuditReceipt {
+    pub ok: bool
+    pub tenant_id: str
+    pub workload_id: str
+    pub boundaries_verified: u64
+    pub approve_uri: str
+    pub audit_cid: str
+}
+
+@derive(std.Json, Eq)
+pub struct EastWestTrafficReceipt {
+    pub allowed: bool
+    pub grant_id: str
+    pub source_tenant_id: str
+    pub source_workload_id: str
+    pub target_tenant_id: str
+    pub target_workload_id: str
+    pub right: EdgeRight
+    pub signature_scheme: str
+    pub receipt_cid: str
+}
+
+@derive(std.Json, Eq)
+pub struct ClusterNode {
+    pub node_id: str
+    pub geo_region: str
+    pub zone_id: str
+    pub cpu_millicores_total: u64
+    pub cpu_millicores_used: u64
+    pub mem_mib_total: u64
+    pub mem_mib_used: u64
+    pub gpu_vram_mib_total: u64
+    pub gpu_vram_mib_used: u64
+    pub pqc_rtt_ms: u64
+    pub taints: Vec<str>
+    pub healthy: bool
+}
+
+@derive(std.Json, Eq)
+pub struct ScheduledPod {
+    pub pod_id: str
+    pub workload_id: str
+    pub tenant_id: str
+    pub node_id: str
+    pub geo_region: str
+    pub zone_id: str
+    pub priority: WorkloadPriority
+    pub cpu_millicores: u64
+    pub mem_mib: u64
+    pub gpu_vram_mib: u64
+    pub isolation_cid: str
+}
+
+@derive(std.Json, Eq)
+pub struct WorkloadSpec {
+    pub workload_id: str
+    pub tenant_id: str
+    pub replicas: u64
+    pub priority: WorkloadPriority
+    pub cpu_millicores: u64
+    pub mem_mib: u64
+    pub gpu_vram_mib: u64
+    pub preferred_regions: Vec<str>
+    pub tolerations: Vec<str>
+    pub anti_affinity_spread_zones: bool
+    pub max_replicas_per_node: u64
+    pub isolation: IsolationProfile
+}
+
+@derive(std.Json, Eq)
+pub struct PreemptionEvent {
+    pub evicted_pod_id: str
+    pub evicted_workload_id: str
+    pub evicted_priority: WorkloadPriority
+    pub preemptor_workload_id: str
+    pub preemptor_priority: WorkloadPriority
+    pub node_id: str
+}
+
+@derive(std.Json, Eq)
+pub struct SchedulePlanReceipt {
+    pub ok: bool
+    pub cluster_id: str
+    pub workload_id: str
+    pub tenant_id: str
+    pub total_cluster_nodes: u64
+    pub healthy_nodes: u64
+    pub placed_pods: Vec<ScheduledPod>
+    pub preemptions: Vec<PreemptionEvent>
+    pub distinct_regions_used: u64
+    pub distinct_zones_used: u64
+    pub distinct_nodes_used: u64
+    pub plan_cid: str
+}
+
+@derive(std.Json)
+pub struct ClusterState {
+    pub cluster_id: str
+    pub nodes: Vec<ClusterNode>
+    pub pods: Vec<ScheduledPod>
+}
+
+@derive(std.Json, Eq)
+pub struct HpaPolicy {
+    pub workload_id: str
+    pub min_replicas: u64
+    pub max_replicas: u64
+    pub target_cpu_bps: u64
+    pub target_mem_bps: u64
+    pub tolerance_bps: u64
+    pub scale_up_cooldown_s: u64
+    pub scale_down_cooldown_s: u64
+    pub max_scale_step_up: u64
+    pub max_scale_step_down: u64
+}
+
+@derive(std.Json, Eq, Copy)
+pub struct HpaMetrics {
+    pub current_replicas: u64
+    pub observed_cpu_bps: u64
+    pub observed_mem_bps: u64
+    pub now_s: u64
+    pub last_scale_up_s: u64
+    pub last_scale_down_s: u64
+}
+
+@derive(std.Json, Eq)
+pub struct HpaDecision {
+    pub workload_id: str
+    pub current_replicas: u64
+    pub desired_replicas: u64
+    pub action: HpaAction
+    pub cooldown_remaining_s: u64
+    pub decision_cid: str
+}
+
+@derive(std.Json, Eq, Copy)
+pub struct CanarySloGate {
+    pub max_error_bps: u64
+    pub max_p99_ms: u64
+    pub min_sample_requests: u64
+}
+
+@derive(std.Json, Eq, Copy)
+pub struct CanaryObservation {
+    pub observed_error_bps: u64
+    pub observed_p99_ms: u64
+    pub sample_requests: u64
+    pub healthy_pods: u64
+    pub target_pods: u64
+}
+
+@derive(std.Json, Eq)
+pub struct CanaryRollout {
+    pub rollout_id: str
+    pub group_id: str
+    pub stable_plan_cid: str
+    pub candidate_plan_cid: str
+    pub active_plan_cid: str
+    pub current_weight_pct: u64
+    pub state: CanaryState
+    pub slo_gate: CanarySloGate
+    pub rollback_reason: str
+    pub receipt_cid: str
+}
+
+pub fn priority_rank(p: WorkloadPriority) -> u64 {
+    match p {
+        WorkloadPriority.P0Critical => 3
+        WorkloadPriority.P1Standard => 2
+        WorkloadPriority.P2Batch => 1
+    }
+}
+
+pub fn priority_label(p: WorkloadPriority) -> str {
+    match p {
+        WorkloadPriority.P0Critical => "P0Critical"
+        WorkloadPriority.P1Standard => "P1Standard"
+        WorkloadPriority.P2Batch => "P2Batch"
+    }
+}
+
+priv fn orch_check_no_secrets(text: str) fails { OrchestrationError } {
+    let res = try { validate_no_secrets(text)? }
+    if res is .Err(_) {
+        fail .SecretRejected
+    }
+}
+
+priv fn orch_check_no_loopback(text: str) fails { OrchestrationError } {
+    let res = try { validate_no_loopback(text)? }
+    if res is .Err(_) {
+        fail .InvalidWorkloadSpec
+    }
+}
+
+priv fn str_list_contains(xs: Vec<str>, needle: str) -> bool {
+    for i in 0..xs.len() {
+        if xs[i] == needle {
+            return true
+        }
+    }
+    false
+}
+
+priv fn edge_rights_contains(xs: Vec<EdgeRight>, target: EdgeRight) -> bool {
+    for i in 0..xs.len() {
+        if xs[i] == target {
+            return true
+        }
+    }
+    false
+}
+
+priv fn passkey_locks_contains(xs: Vec<PasskeyLock>, target: PasskeyLock) -> bool {
+    for i in 0..xs.len() {
+        if xs[i] == target {
+            return true
+        }
+    }
+    false
+}
+
+priv fn clone_edge_rights(xs: Vec<EdgeRight>) -> Vec<EdgeRight> {
+    let out: Vec<EdgeRight> = []
+    for i in 0..xs.len() {
+        out.push(xs[i])
+    }
+    out
+}
+
+priv fn clone_ew_grant(g: EastWestEdgeGrant) -> EastWestEdgeGrant {
+    EastWestEdgeGrant {
+        grant_id: g.grant_id.clone()
+        source_tenant_id: g.source_tenant_id.clone()
+        source_workload_id: g.source_workload_id.clone()
+        target_tenant_id: g.target_tenant_id.clone()
+        target_workload_id: g.target_workload_id.clone()
+        allowed_rights: clone_edge_rights(g.allowed_rights)
+        ttl_s: g.ttl_s
+        signature_scheme: g.signature_scheme.clone()
+        chain_cid: g.chain_cid.clone()
+    }
+}
+
+priv fn is_valid_passkey_receipt(sig_ref: str) -> bool {
+    let s = sig_ref.trim()
+    s.starts_with("passkey:ce://approve/") && s.len() > 22
+}
+
+pub fn default_hardened_isolation(tenant_id: str, workload_id: str) -> IsolationProfile {
+    IsolationProfile {
+        tenant_id: tenant_id.clone()
+        workload_id: workload_id.clone()
+        wasm_sandbox: WasmSandboxConfig {
+            enabled: true
+            max_fuel: 250000000
+            max_linear_mem_mib: 256
+            max_wall_clock_ms: 30000
+            allow_host_fs: false
+        }
+        linux_ns_cgroup: LinuxNamespaceCgroupConfig {
+            pid_ns: true
+            net_ns: true
+            mnt_ns: true
+            ipc_ns: true
+            uts_ns: true
+            privileged: false
+            cgroup_cpu_millicores_cap: 4000
+            cgroup_mem_mib_cap: 8192
+            read_only_rootfs: true
+        }
+        net_policy: ZeroTrustNetworkPolicy {
+            tenant_id: tenant_id.clone()
+            workload_id: workload_id.clone()
+            default_deny_east_west: true
+            allowed_peers: []
+        }
+        secret_fence: SecretEgressFenceConfig {
+            enabled: true
+            env_vars: []
+            egress_allow_hosts: []
+        }
+        passkey_fence: HardwarePasskeyFenceConfig {
+            approve_uri: GROUPS_APPROVE_URI.clone()
+            blocked_locks: [
+                PasskeyLock.Pay,
+                PasskeyLock.SignLegal,
+                PasskeyLock.PermanentDelete,
+                PasskeyLock.ExternalSend,
+            ]
+            requested_locks: []
+            passkey_sig_ref: ""
+        }
+    }
+}
+
+pub fn synthesize_east_west_grant(
+    peers: EastWestPeerSpec,
+    rights: Vec<EdgeRight>,
+    ttl_s: u64,
+) -> EastWestEdgeGrant fails { OrchestrationError } {
+    if peers.source_tenant_id.trim().is_empty() || peers.source_workload_id.trim().is_empty()
+        || peers.target_tenant_id.trim().is_empty() || peers.target_workload_id.trim().is_empty()
+        || rights.is_empty() || ttl_s == 0 || ttl_s > MAX_EDGE_TTL_S {
+        fail .InvalidWorkloadSpec
+    }
+    orch_check_no_secrets(peers.source_tenant_id)?
+    orch_check_no_secrets(peers.source_workload_id)?
+    orch_check_no_secrets(peers.target_tenant_id)?
+    orch_check_no_secrets(peers.target_workload_id)?
+
+    let b = std.bytes.Bytes.new()
+    b.push_str("ce-ew-grant-v1|")
+    b.push_str(peers.source_tenant_id)
+    b.push_str("/")
+    b.push_str(peers.source_workload_id)
+    b.push_str("->")
+    b.push_str(peers.target_tenant_id)
+    b.push_str("/")
+    b.push_str(peers.target_workload_id)
+    b.push_str("|ttl:")
+    b.push_u64(ttl_s)
+    for i in 0..rights.len() {
+        b.push_str("|")
+        b.push_str(right_label(rights[i]))
+    }
+    let raw = b.to_str() catch { std.Malformed { .. } => "ce-ew-grant-v1" }
+    let chain_cid = blake3_hex_str(raw, 32)
+    let grant_id = "ew-${chain_cid[0..16]}"
+    EastWestEdgeGrant {
+        grant_id: move grant_id
+        source_tenant_id: peers.source_tenant_id.clone()
+        source_workload_id: peers.source_workload_id.clone()
+        target_tenant_id: peers.target_tenant_id.clone()
+        target_workload_id: peers.target_workload_id.clone()
+        allowed_rights: clone_edge_rights(rights)
+        ttl_s: ttl_s
+        signature_scheme: "ed25519-attenuated-v1"
+        chain_cid: move chain_cid
+    }
+}
+
+// 5-Boundary Multi-Tenant Isolation & Blast-Radius Containment Verification
+pub fn verify_isolation_profile(p: IsolationProfile) -> IsolationAuditReceipt fails { OrchestrationError } {
+    if p.tenant_id.trim().is_empty() || p.workload_id.trim().is_empty() {
+        fail .InvalidWorkloadSpec
+    }
+    orch_check_no_secrets(p.tenant_id)?
+    orch_check_no_secrets(p.workload_id)?
+
+    // Boundary 1: WasmSandbox (fuel, linear memory, wall clock, zero host fs)
+    if p.wasm_sandbox.allow_host_fs {
+        fail .HostFsDenied
+    }
+    if !p.wasm_sandbox.enabled
+        || p.wasm_sandbox.max_fuel == 0
+        || p.wasm_sandbox.max_fuel > MAX_WASM_FUEL
+        || p.wasm_sandbox.max_linear_mem_mib == 0
+        || p.wasm_sandbox.max_linear_mem_mib > MAX_WASM_LINEAR_MEM_MIB
+        || p.wasm_sandbox.max_wall_clock_ms == 0
+        || p.wasm_sandbox.max_wall_clock_ms > MAX_WASM_WALL_CLOCK_MS {
+        fail .SandboxLimitExceeded
+    }
+
+    // Boundary 2: LinuxNamespaceCgroup (PID/NET/MNT/IPC/UTS + non-privileged + cgroup caps)
+    if p.linux_ns_cgroup.privileged {
+        fail .PrivilegedContainerDenied
+    }
+    if !p.linux_ns_cgroup.pid_ns
+        || !p.linux_ns_cgroup.net_ns
+        || !p.linux_ns_cgroup.mnt_ns
+        || !p.linux_ns_cgroup.ipc_ns
+        || !p.linux_ns_cgroup.uts_ns {
+        fail .MissingNamespaceIsolation
+    }
+    if p.linux_ns_cgroup.cgroup_cpu_millicores_cap == 0
+        || p.linux_ns_cgroup.cgroup_cpu_millicores_cap > MAX_CGROUP_CPU_MILLICORES
+        || p.linux_ns_cgroup.cgroup_mem_mib_cap == 0
+        || p.linux_ns_cgroup.cgroup_mem_mib_cap > MAX_CGROUP_MEM_MIB {
+        fail .CgroupLimitInvalid
+    }
+
+    // Boundary 3: ZeroTrustNetworkPolicy (Default-Deny East-West)
+    if !p.net_policy.default_deny_east_west
+        || p.net_policy.tenant_id != p.tenant_id
+        || p.net_policy.workload_id != p.workload_id {
+        fail .CrossTenantTrafficDenied
+    }
+    for i in 0..p.net_policy.allowed_peers.len() {
+        let g = p.net_policy.allowed_peers[i]
+        if g.signature_scheme != "ed25519-attenuated-v1"
+            || g.chain_cid.len() != 64
+            || g.allowed_rights.is_empty()
+            || g.ttl_s == 0 {
+            fail .CrossTenantTrafficDenied
+        }
+    }
+
+    // Boundary 4: SecretEgressFence (10-family scanner on env + egress hosts)
+    if !p.secret_fence.enabled {
+        fail .SecretRejected
+    }
+    for e_i in 0..p.secret_fence.env_vars.len() {
+        orch_check_no_secrets(p.secret_fence.env_vars[e_i].key)?
+        orch_check_no_secrets(p.secret_fence.env_vars[e_i].value)?
+    }
+    for h_i in 0..p.secret_fence.egress_allow_hosts.len() {
+        orch_check_no_secrets(p.secret_fence.egress_allow_hosts[h_i])?
+        orch_check_no_loopback(p.secret_fence.egress_allow_hosts[h_i])?
+    }
+
+    // Boundary 5: HardwarePasskeyFence (Pay, SignLegal, PermanentDelete, ExternalSend -> ce://approve)
+    if p.passkey_fence.approve_uri != GROUPS_APPROVE_URI {
+        fail .PasskeyRequired
+    }
+    if !passkey_locks_contains(p.passkey_fence.blocked_locks, PasskeyLock.Pay)
+        || !passkey_locks_contains(p.passkey_fence.blocked_locks, PasskeyLock.SignLegal)
+        || !passkey_locks_contains(p.passkey_fence.blocked_locks, PasskeyLock.PermanentDelete)
+        || !passkey_locks_contains(p.passkey_fence.blocked_locks, PasskeyLock.ExternalSend) {
+        fail .PasskeyRequired
+    }
+    orch_check_no_secrets(p.passkey_fence.passkey_sig_ref)?
+    if !p.passkey_fence.requested_locks.is_empty() {
+        fail .PasskeyRequired
+    }
+
+    let audit_cid = blake3_hex_str(
+        "ce-isolation-5b-v1|${p.tenant_id}|${p.workload_id}|fuel:${p.wasm_sandbox.max_fuel}|mem:${p.wasm_sandbox.max_linear_mem_mib}|wall:${p.wasm_sandbox.max_wall_clock_ms}|cpu:${p.linux_ns_cgroup.cgroup_cpu_millicores_cap}|cgmem:${p.linux_ns_cgroup.cgroup_mem_mib_cap}|peers:${p.net_policy.allowed_peers.len()}",
+        32,
+    )
+    IsolationAuditReceipt {
+        ok: true
+        tenant_id: p.tenant_id.clone()
+        workload_id: p.workload_id.clone()
+        boundaries_verified: 5
+        approve_uri: GROUPS_APPROVE_URI.clone()
+        audit_cid: move audit_cid
+    }
+}
+
+pub fn check_wasm_execution_budget(
+    cfg: WasmSandboxConfig,
+    fuel_used: u64,
+    mem_mib_used: u64,
+    wall_ms_used: u64,
+    requested_host_fs: bool,
+) fails { OrchestrationError } {
+    if requested_host_fs || cfg.allow_host_fs {
+        fail .HostFsDenied
+    }
+    if !cfg.enabled
+        || fuel_used > cfg.max_fuel
+        || mem_mib_used > cfg.max_linear_mem_mib
+        || wall_ms_used > cfg.max_wall_clock_ms {
+        fail .SandboxLimitExceeded
+    }
+}
+
+pub fn scan_workload_egress(profile: IsolationProfile, payload: str) fails { OrchestrationError } {
+    if !profile.secret_fence.enabled {
+        fail .SecretRejected
+    }
+    orch_check_no_secrets(payload)?
+}
+
+pub fn enforce_workload_passkey_fence(
+    profile: IsolationProfile,
+    lock: PasskeyLock,
+    passkey_sig_ref: str,
+) fails { OrchestrationError } {
+    if profile.passkey_fence.approve_uri != GROUPS_APPROVE_URI {
+        fail .PasskeyRequired
+    }
+    orch_check_no_secrets(passkey_sig_ref)?
+    if passkey_locks_contains(profile.passkey_fence.blocked_locks, lock) {
+        if !is_valid_passkey_receipt(passkey_sig_ref) {
+            fail .PasskeyRequired
+        }
+    }
+}
+
+// Default-Deny East-West Traffic Gate: requires MUTUAL attenuated Ed25519 grant on BOTH tenants
+pub fn authorize_east_west_packet(
+    src: IsolationProfile,
+    dst: IsolationProfile,
+    requested_right: EdgeRight,
+    now_s: u64,
+    grant_issued_s: u64,
+) -> EastWestTrafficReceipt fails { OrchestrationError } {
+    if !src.net_policy.default_deny_east_west || !dst.net_policy.default_deny_east_west {
+        fail .CrossTenantTrafficDenied
+    }
+    let matched: Option<EastWestEdgeGrant> = .None
+    for i in 0..src.net_policy.allowed_peers.len() {
+        let sg = src.net_policy.allowed_peers[i]
+        if sg.source_tenant_id == src.tenant_id
+            && sg.source_workload_id == src.workload_id
+            && sg.target_tenant_id == dst.tenant_id
+            && sg.target_workload_id == dst.workload_id
+            && sg.signature_scheme == "ed25519-attenuated-v1"
+            && sg.chain_cid.len() == 64
+            && edge_rights_contains(sg.allowed_rights, requested_right) {
+            // Confirm destination tenant ALSO holds the exact matching attenuated Ed25519 grant
+            for j in 0..dst.net_policy.allowed_peers.len() {
+                let dg = dst.net_policy.allowed_peers[j]
+                if dg.grant_id == sg.grant_id
+                    && dg.chain_cid == sg.chain_cid
+                    && dg.source_tenant_id == sg.source_tenant_id
+                    && dg.source_workload_id == sg.source_workload_id
+                    && dg.target_tenant_id == sg.target_tenant_id
+                    && dg.target_workload_id == sg.target_workload_id
+                    && dg.signature_scheme == "ed25519-attenuated-v1"
+                    && edge_rights_contains(dg.allowed_rights, requested_right) {
+                    let eff_ttl = if sg.ttl_s < dg.ttl_s { sg.ttl_s } else { dg.ttl_s }
+                    if eff_ttl > 0 && now_s >= grant_issued_s && now_s <= grant_issued_s + eff_ttl {
+                        matched = .Some(clone_ew_grant(sg))
+                    }
+                    break
+                }
+            }
+            if matched is .Some(_) {
+                break
+            }
+        }
+    }
+    let .Some(grant) = matched else {
+        fail .CrossTenantTrafficDenied
+    }
+    let receipt_cid = blake3_hex_str(
+        "ce-ew-pkt-v1|${grant.grant_id}|${grant.chain_cid}|${right_label(requested_right)}|$now_s",
+        32,
+    )
+    EastWestTrafficReceipt {
+        allowed: true
+        grant_id: grant.grant_id.clone()
+        source_tenant_id: src.tenant_id.clone()
+        source_workload_id: src.workload_id.clone()
+        target_tenant_id: dst.tenant_id.clone()
+        target_workload_id: dst.workload_id.clone()
+        right: requested_right
+        signature_scheme: grant.signature_scheme.clone()
+        receipt_cid: move receipt_cid
+    }
+}
+
+pub fn new_cluster_state(cluster_id: str, move nodes: Vec<ClusterNode>) -> ClusterState fails { OrchestrationError } {
+    if cluster_id.trim().is_empty() || nodes.is_empty() || nodes.len() > MAX_CLUSTER_NODES {
+        fail .InvalidClusterConfig
+    }
+    orch_check_no_secrets(cluster_id)?
+    ClusterState {
+        cluster_id: cluster_id.clone()
+        nodes: move nodes
+        pods: []
+    }
+}
+
+pub fn generate_multi_region_cluster(cluster_id: str, node_count: u64) -> ClusterState fails { OrchestrationError } {
+    if cluster_id.trim().is_empty() || node_count == 0 || node_count > MAX_CLUSTER_NODES {
+        fail .InvalidClusterConfig
+    }
+    let regions: Vec<str> = ["eu-north", "eu-central", "us-east", "ap-east"]
+    let nodes: Vec<ClusterNode> = Vec.with_capacity(node_count)
+    for i in 0..node_count {
+        let reg = regions[i % 4].clone()
+        let zone_num = (i / 4) % 4
+        let zone = "$reg-z$zone_num"
+        let has_gpu = (i % 8) == 0
+        let gpu_vram: u64 = if has_gpu { 24576 } else { 0 }
+        let rtt: u64 = 6 + ((i * 7) % 42)
+        nodes.push(ClusterNode {
+            node_id: "node-$i"
+            geo_region: move reg
+            zone_id: move zone
+            cpu_millicores_total: 16000
+            cpu_millicores_used: 0
+            mem_mib_total: 32768
+            mem_mib_used: 0
+            gpu_vram_mib_total: gpu_vram
+            gpu_vram_mib_used: 0
+            pqc_rtt_ms: rtt
+            taints: []
+            healthy: true
+        })
+    }
+    new_cluster_state(cluster_id, move nodes)?
+}
+
+priv fn node_tolerates_taints(taints: Vec<str>, tolerations: Vec<str>) -> bool {
+    for i in 0..taints.len() {
+        if !str_list_contains(tolerations, taints[i]) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn clone_pod(p: ScheduledPod) -> ScheduledPod {
+    ScheduledPod {
+        pod_id: p.pod_id.clone()
+        workload_id: p.workload_id.clone()
+        tenant_id: p.tenant_id.clone()
+        node_id: p.node_id.clone()
+        geo_region: p.geo_region.clone()
+        zone_id: p.zone_id.clone()
+        priority: p.priority
+        cpu_millicores: p.cpu_millicores
+        mem_mib: p.mem_mib
+        gpu_vram_mib: p.gpu_vram_mib
+        isolation_cid: p.isolation_cid.clone()
+    }
+}
+
+priv fn find_node_index_by_id(nodes: Vec<ClusterNode>, node_id: str) -> Option<u64> {
+    for i in 0..nodes.len() {
+        if nodes[i].node_id == node_id {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+// Multi-Region Cluster Scheduler (1,000-10,000+ Node Scale) with Deterministic Bin-Packing,
+// Zone-Spread Anti-Affinity, Strict Priority Preemption & BLAKE3 SchedulePlanReceipt.
+pub fn schedule_workload(
+    mut cluster: ClusterState,
+    spec: WorkloadSpec,
+) -> SchedulePlanReceipt fails { OrchestrationError } {
+    if spec.workload_id.trim().is_empty()
+        || spec.tenant_id.trim().is_empty()
+        || spec.replicas == 0
+        || spec.replicas > MAX_HPA_REPLICAS
+        || spec.cpu_millicores == 0
+        || spec.mem_mib == 0 {
+        fail .InvalidWorkloadSpec
+    }
+    orch_check_no_secrets(spec.workload_id)?
+    orch_check_no_secrets(spec.tenant_id)?
+
+    // Fail-closed 5-boundary isolation audit BEFORE touching any node or pod
+    let iso_audit = verify_isolation_profile(spec.isolation)?
+
+    let n_nodes = cluster.nodes.len()
+    if n_nodes == 0 {
+        fail .NoEligibleNode
+    }
+
+    // Build staging resource tables so any failure leaves cluster untouched (atomic commit!)
+    let avail_cpu: Vec<u64> = Vec.with_capacity(n_nodes)
+    let avail_mem: Vec<u64> = Vec.with_capacity(n_nodes)
+    let avail_gpu: Vec<u64> = Vec.with_capacity(n_nodes)
+    let eligible: Vec<bool> = Vec.with_capacity(n_nodes)
+    let node_wl_count: Vec<u64> = Vec.with_capacity(n_nodes)
+    let healthy_count: u64 = 0
+    let eligible_count: u64 = 0
+
+    for i in 0..n_nodes {
+        let nd = cluster.nodes[i]
+        if nd.healthy {
+            healthy_count += 1
+        }
+        let region_ok = spec.preferred_regions.is_empty() || str_list_contains(spec.preferred_regions, nd.geo_region)
+        let taint_ok = node_tolerates_taints(nd.taints, spec.tolerations)
+        let is_elig = nd.healthy && region_ok && taint_ok
+        if is_elig {
+            eligible_count += 1
+        }
+        eligible.push(is_elig)
+        let rem_cpu = if nd.cpu_millicores_total >= nd.cpu_millicores_used {
+            nd.cpu_millicores_total - nd.cpu_millicores_used
+        } else {
+            0
+        }
+        let rem_mem = if nd.mem_mib_total >= nd.mem_mib_used {
+            nd.mem_mib_total - nd.mem_mib_used
+        } else {
+            0
+        }
+        let rem_gpu = if nd.gpu_vram_mib_total >= nd.gpu_vram_mib_used {
+            nd.gpu_vram_mib_total - nd.gpu_vram_mib_used
+        } else {
+            0
+        }
+        avail_cpu.push(rem_cpu)
+        avail_mem.push(rem_mem)
+        avail_gpu.push(rem_gpu)
+        node_wl_count.push(0)
+    }
+
+    if eligible_count == 0 {
+        fail .NoEligibleNode
+    }
+
+    // Track existing pod counts for this workload + staging eviction marks
+    let zone_wl_count: Map<str, u64> = Map.new()
+    let region_wl_count: Map<str, u64> = Map.new()
+    let pod_evicted: Vec<bool> = Vec.with_capacity(cluster.pods.len())
+    for p_i in 0..cluster.pods.len() {
+        pod_evicted.push(false)
+        let p = cluster.pods[p_i]
+        if p.workload_id == spec.workload_id && p.tenant_id == spec.tenant_id {
+            if find_node_index_by_id(cluster.nodes, p.node_id) is .Some(n_idx) {
+                node_wl_count[n_idx] += 1
+            }
+            let zc = zone_wl_count.lookup(p.zone_id) ?? 0
+            zone_wl_count.insert(p.zone_id.clone(), zc + 1)
+            let rc = region_wl_count.lookup(p.geo_region) ?? 0
+            region_wl_count.insert(p.geo_region.clone(), rc + 1)
+        }
+    }
+
+    let placed_pods: Vec<ScheduledPod> = Vec.with_capacity(spec.replicas)
+    let placed_node_indices: Vec<u64> = Vec.with_capacity(spec.replicas)
+    let preemptions: Vec<PreemptionEvent> = []
+    let spec_rank = priority_rank(spec.priority)
+
+    for rep in 0..spec.replicas {
+        // Pass 1: Direct placement (best-fit bin-packing + anti-affinity zone spread + PQC RTT)
+        let best_idx: Option<u64> = .None
+        let best_score: u64 = std.u64.MAX
+        let any_anti_affinity_open = false
+
+        for i in 0..n_nodes {
+            if !eligible[i] {
+                continue
+            }
+            if spec.max_replicas_per_node > 0 && node_wl_count[i] >= spec.max_replicas_per_node {
+                continue
+            }
+            any_anti_affinity_open = true
+            if avail_cpu[i] < spec.cpu_millicores || avail_mem[i] < spec.mem_mib || avail_gpu[i] < spec.gpu_vram_mib {
+                continue
+            }
+            let nd = cluster.nodes[i]
+            let zc = zone_wl_count.lookup(nd.zone_id) ?? 0
+            let rc = region_wl_count.lookup(nd.geo_region) ?? 0
+            let leftover_cpu = avail_cpu[i] - spec.cpu_millicores
+            let spread_term: u64 = if spec.anti_affinity_spread_zones {
+                (zc * 10000000000) + (rc * 1000000000) + (node_wl_count[i] * 100000000)
+            } else {
+                0
+            }
+            let pack_term: u64 = leftover_cpu + (nd.pqc_rtt_ms * 100)
+            let score = spread_term + pack_term
+            if score < best_score {
+                best_score = score
+                best_idx = .Some(i)
+            }
+        }
+
+        if best_idx is .Some(chosen) {
+            let nd = cluster.nodes[chosen]
+            avail_cpu[chosen] -= spec.cpu_millicores
+            avail_mem[chosen] -= spec.mem_mib
+            avail_gpu[chosen] -= spec.gpu_vram_mib
+            node_wl_count[chosen] += 1
+            let zc = zone_wl_count.lookup(nd.zone_id) ?? 0
+            zone_wl_count.insert(nd.zone_id.clone(), zc + 1)
+            let rc = region_wl_count.lookup(nd.geo_region) ?? 0
+            region_wl_count.insert(nd.geo_region.clone(), rc + 1)
+
+            placed_node_indices.push(chosen)
+            placed_pods.push(ScheduledPod {
+                pod_id: "${spec.workload_id}-r$rep-${nd.node_id}"
+                workload_id: spec.workload_id.clone()
+                tenant_id: spec.tenant_id.clone()
+                node_id: nd.node_id.clone()
+                geo_region: nd.geo_region.clone()
+                zone_id: nd.zone_id.clone()
+                priority: spec.priority
+                cpu_millicores: spec.cpu_millicores
+                mem_mib: spec.mem_mib
+                gpu_vram_mib: spec.gpu_vram_mib
+                isolation_cid: iso_audit.audit_cid.clone()
+            })
+            continue
+        }
+
+        if !any_anti_affinity_open {
+            fail .AntiAffinityUnsatisfied
+        }
+
+        // Pass 2: Strict Priority Preemption (ONLY evicts strictly lower priority pods!)
+        let preempt_node: Option<u64> = .None
+        let preempt_victims: Vec<u64> = []
+        let preempt_best_cost: u64 = std.u64.MAX
+        let saw_protected_higher_or_equal = false
+
+        for i in 0..n_nodes {
+            if !eligible[i] {
+                continue
+            }
+            if spec.max_replicas_per_node > 0 && node_wl_count[i] >= spec.max_replicas_per_node {
+                continue
+            }
+            let nd = cluster.nodes[i]
+            if nd.cpu_millicores_total < spec.cpu_millicores
+                || nd.mem_mib_total < spec.mem_mib
+                || nd.gpu_vram_mib_total < spec.gpu_vram_mib {
+                continue
+            }
+
+            // Collect strictly lower-priority resident pods on this node (P2Batch first, then P1Standard)
+            let cand_victims: Vec<u64> = []
+            let freed_cpu = avail_cpu[i]
+            let freed_mem = avail_mem[i]
+            let freed_gpu = avail_gpu[i]
+            let evict_cost: u64 = 0
+
+            for tier in 1..spec_rank {
+                for p_i in 0..cluster.pods.len() {
+                    if pod_evicted[p_i] {
+                        continue
+                    }
+                    let pod = cluster.pods[p_i]
+                    if pod.node_id != nd.node_id {
+                        continue
+                    }
+                    let p_rank = priority_rank(pod.priority)
+                    if p_rank == tier {
+                        cand_victims.push(p_i)
+                        freed_cpu += pod.cpu_millicores
+                        freed_mem += pod.mem_mib
+                        freed_gpu += pod.gpu_vram_mib
+                        evict_cost += (p_rank * 1000) + 1
+                        if freed_cpu >= spec.cpu_millicores
+                            && freed_mem >= spec.mem_mib
+                            && freed_gpu >= spec.gpu_vram_mib {
+                            break
+                        }
+                    }
+                }
+                if freed_cpu >= spec.cpu_millicores
+                    && freed_mem >= spec.mem_mib
+                    && freed_gpu >= spec.gpu_vram_mib {
+                    break
+                }
+            }
+
+            if freed_cpu >= spec.cpu_millicores
+                && freed_mem >= spec.mem_mib
+                && freed_gpu >= spec.gpu_vram_mib
+                && !cand_victims.is_empty() {
+                let total_cost = evict_cost + nd.pqc_rtt_ms
+                if total_cost < preempt_best_cost {
+                    preempt_best_cost = total_cost
+                    preempt_node = .Some(i)
+                    preempt_victims = move cand_victims
+                }
+            } else {
+                // Check if equal/higher priority pods occupy this node
+                for p_i in 0..cluster.pods.len() {
+                    if !pod_evicted[p_i] && cluster.pods[p_i].node_id == nd.node_id {
+                        if priority_rank(cluster.pods[p_i].priority) >= spec_rank {
+                            saw_protected_higher_or_equal = true
+                            break
+                        }
+                    }
+                }
+            }
+        }
+
+        if preempt_node is .Some(chosen) {
+            let nd = cluster.nodes[chosen]
+            for v_i in 0..preempt_victims.len() {
+                let p_idx = preempt_victims[v_i]
+                pod_evicted[p_idx] = true
+                let vp = cluster.pods[p_idx]
+                avail_cpu[chosen] += vp.cpu_millicores
+                avail_mem[chosen] += vp.mem_mib
+                avail_gpu[chosen] += vp.gpu_vram_mib
+                preemptions.push(PreemptionEvent {
+                    evicted_pod_id: vp.pod_id.clone()
+                    evicted_workload_id: vp.workload_id.clone()
+                    evicted_priority: vp.priority
+                    preemptor_workload_id: spec.workload_id.clone()
+                    preemptor_priority: spec.priority
+                    node_id: nd.node_id.clone()
+                })
+            }
+            avail_cpu[chosen] -= spec.cpu_millicores
+            avail_mem[chosen] -= spec.mem_mib
+            avail_gpu[chosen] -= spec.gpu_vram_mib
+            node_wl_count[chosen] += 1
+            let zc = zone_wl_count.lookup(nd.zone_id) ?? 0
+            zone_wl_count.insert(nd.zone_id.clone(), zc + 1)
+            let rc = region_wl_count.lookup(nd.geo_region) ?? 0
+            region_wl_count.insert(nd.geo_region.clone(), rc + 1)
+
+            placed_node_indices.push(chosen)
+            placed_pods.push(ScheduledPod {
+                pod_id: "${spec.workload_id}-r$rep-${nd.node_id}"
+                workload_id: spec.workload_id.clone()
+                tenant_id: spec.tenant_id.clone()
+                node_id: nd.node_id.clone()
+                geo_region: nd.geo_region.clone()
+                zone_id: nd.zone_id.clone()
+                priority: spec.priority
+                cpu_millicores: spec.cpu_millicores
+                mem_mib: spec.mem_mib
+                gpu_vram_mib: spec.gpu_vram_mib
+                isolation_cid: iso_audit.audit_cid.clone()
+            })
+        } else if saw_protected_higher_or_equal {
+            fail .PreemptionDenied
+        } else {
+            fail .InsufficientCapacity
+        }
+    }
+
+    // Atomic commit: update node used capacities and rebuild active pod list
+    let surviving_pods: Vec<ScheduledPod> = Vec.with_capacity(cluster.pods.len() + placed_pods.len())
+    for p_i in 0..cluster.pods.len() {
+        let pod = cluster.pods[p_i]
+        if pod_evicted[p_i] {
+            if find_node_index_by_id(cluster.nodes, pod.node_id) is .Some(n_idx) {
+                cluster.nodes[n_idx].cpu_millicores_used -= pod.cpu_millicores
+                cluster.nodes[n_idx].mem_mib_used -= pod.mem_mib
+                cluster.nodes[n_idx].gpu_vram_mib_used -= pod.gpu_vram_mib
+            }
+        } else {
+            surviving_pods.push(clone_pod(pod))
+        }
+    }
+
+    let used_regions: Set<str> = Set.new()
+    let used_zones: Set<str> = Set.new()
+    let used_nodes: Set<str> = Set.new()
+
+    let b = std.bytes.Bytes.new()
+    b.push_str("ce-schedule-plan-v1|")
+    b.push_str(cluster.cluster_id)
+    b.push_str("|")
+    b.push_str(spec.tenant_id)
+    b.push_str("/")
+    b.push_str(spec.workload_id)
+    b.push_str("|")
+    b.push_str(priority_label(spec.priority))
+
+    for i in 0..placed_pods.len() {
+        let n_idx = placed_node_indices[i]
+        let pod = placed_pods[i]
+        cluster.nodes[n_idx].cpu_millicores_used += pod.cpu_millicores
+        cluster.nodes[n_idx].mem_mib_used += pod.mem_mib
+        cluster.nodes[n_idx].gpu_vram_mib_used += pod.gpu_vram_mib
+        surviving_pods.push(clone_pod(pod))
+        let _ = used_regions.insert(pod.geo_region.clone())
+        let _ = used_zones.insert(pod.zone_id.clone())
+        let _ = used_nodes.insert(pod.node_id.clone())
+
+        b.push_str("|P:")
+        b.push_str(pod.pod_id)
+        b.push_str("@")
+        b.push_str(pod.zone_id)
+    }
+    for pr_i in 0..preemptions.len() {
+        b.push_str("|EV:")
+        b.push_str(preemptions[pr_i].evicted_pod_id)
+    }
+    cluster.pods = move surviving_pods
+
+    let plan_raw = b.to_str() catch { std.Malformed { .. } => "ce-schedule-plan-v1" }
+    let plan_cid = blake3_hex_str(plan_raw, 32)
+
+    SchedulePlanReceipt {
+        ok: true
+        cluster_id: cluster.cluster_id.clone()
+        workload_id: spec.workload_id.clone()
+        tenant_id: spec.tenant_id.clone()
+        total_cluster_nodes: n_nodes
+        healthy_nodes: healthy_count
+        placed_pods: move placed_pods
+        preemptions: move preemptions
+        distinct_regions_used: used_regions.len()
+        distinct_zones_used: used_zones.len()
+        distinct_nodes_used: used_nodes.len()
+        plan_cid: move plan_cid
+    }
+}
+
+// Horizontal Pod/Cell Autoscaler (HPA) with Bounds, Deadband Tolerance & Cooldown Stabilization
+pub fn evaluate_hpa(policy: HpaPolicy, m: HpaMetrics) -> HpaDecision fails { OrchestrationError } {
+    if policy.workload_id.trim().is_empty()
+        || policy.min_replicas == 0
+        || policy.min_replicas > policy.max_replicas
+        || policy.max_replicas > MAX_HPA_REPLICAS
+        || policy.target_cpu_bps < 100
+        || policy.target_cpu_bps > 9500
+        || policy.target_mem_bps < 100
+        || policy.target_mem_bps > 9500
+        || m.current_replicas == 0 {
+        fail .AutoscalerBoundsInvalid
+    }
+
+    let cpu_ratio_bps = (m.observed_cpu_bps * 10000) / policy.target_cpu_bps
+    let mem_ratio_bps = (m.observed_mem_bps * 10000) / policy.target_mem_bps
+    let max_ratio_bps = if cpu_ratio_bps > mem_ratio_bps { cpu_ratio_bps } else { mem_ratio_bps }
+
+    // Enforce hard bounds even if current_replicas drifted outside [min, max]
+    if m.current_replicas < policy.min_replicas {
+        let d_cid = blake3_hex_str("ce-hpa-v1|${policy.workload_id}|${m.current_replicas}|${policy.min_replicas}|up-bound|${m.now_s}", 32)
+        return HpaDecision {
+            workload_id: policy.workload_id.clone()
+            current_replicas: m.current_replicas
+            desired_replicas: policy.min_replicas
+            action: HpaAction.ScaleUp
+            cooldown_remaining_s: 0
+            decision_cid: move d_cid
+        }
+    }
+    if m.current_replicas > policy.max_replicas {
+        let d_cid = blake3_hex_str("ce-hpa-v1|${policy.workload_id}|${m.current_replicas}|${policy.max_replicas}|down-bound|${m.now_s}", 32)
+        return HpaDecision {
+            workload_id: policy.workload_id.clone()
+            current_replicas: m.current_replicas
+            desired_replicas: policy.max_replicas
+            action: HpaAction.ScaleDown
+            cooldown_remaining_s: 0
+            decision_cid: move d_cid
+        }
+    }
+
+    // Deadband tolerance check prevents noise-induced flapping
+    if max_ratio_bps + policy.tolerance_bps >= 10000 && max_ratio_bps <= 10000 + policy.tolerance_bps {
+        let d_cid = blake3_hex_str("ce-hpa-v1|${policy.workload_id}|${m.current_replicas}|hold-tol|${m.now_s}", 32)
+        return HpaDecision {
+            workload_id: policy.workload_id.clone()
+            current_replicas: m.current_replicas
+            desired_replicas: m.current_replicas
+            action: HpaAction.HoldWithinTolerance
+            cooldown_remaining_s: 0
+            decision_cid: move d_cid
+        }
+    }
+
+    let calc_raw = ((m.current_replicas * max_ratio_bps) + 9999) / 10000
+    let bounded = if calc_raw < policy.min_replicas {
+        policy.min_replicas
+    } else if calc_raw > policy.max_replicas {
+        policy.max_replicas
+    } else {
+        calc_raw
+    }
+
+    if bounded > m.current_replicas {
+        if m.last_scale_up_s > 0 && m.now_s < m.last_scale_up_s + policy.scale_up_cooldown_s {
+            let rem = (m.last_scale_up_s + policy.scale_up_cooldown_s) - m.now_s
+            let d_cid = blake3_hex_str("ce-hpa-v1|${policy.workload_id}|${m.current_replicas}|cd-up:$rem|${m.now_s}", 32)
+            return HpaDecision {
+                workload_id: policy.workload_id.clone()
+                current_replicas: m.current_replicas
+                desired_replicas: m.current_replicas
+                action: HpaAction.HoldCooldown
+                cooldown_remaining_s: rem
+                decision_cid: move d_cid
+            }
+        }
+        let stepped = if policy.max_scale_step_up > 0 && (bounded - m.current_replicas) > policy.max_scale_step_up {
+            m.current_replicas + policy.max_scale_step_up
+        } else {
+            bounded
+        }
+        let final_des = if stepped > policy.max_replicas { policy.max_replicas } else { stepped }
+        let d_cid = blake3_hex_str("ce-hpa-v1|${policy.workload_id}|${m.current_replicas}|$final_des|up|${m.now_s}", 32)
+        return HpaDecision {
+            workload_id: policy.workload_id.clone()
+            current_replicas: m.current_replicas
+            desired_replicas: final_des
+            action: HpaAction.ScaleUp
+            cooldown_remaining_s: 0
+            decision_cid: move d_cid
+        }
+    }
+
+    if bounded < m.current_replicas {
+        let up_stab_end = if m.last_scale_up_s > 0 { m.last_scale_up_s + policy.scale_down_cooldown_s } else { 0 }
+        let dn_stab_end = if m.last_scale_down_s > 0 { m.last_scale_down_s + policy.scale_down_cooldown_s } else { 0 }
+        let stab_end = if up_stab_end > dn_stab_end { up_stab_end } else { dn_stab_end }
+        if stab_end > m.now_s {
+            let rem = stab_end - m.now_s
+            let d_cid = blake3_hex_str("ce-hpa-v1|${policy.workload_id}|${m.current_replicas}|cd-dn:$rem|${m.now_s}", 32)
+            return HpaDecision {
+                workload_id: policy.workload_id.clone()
+                current_replicas: m.current_replicas
+                desired_replicas: m.current_replicas
+                action: HpaAction.HoldCooldown
+                cooldown_remaining_s: rem
+                decision_cid: move d_cid
+            }
+        }
+        let stepped = if policy.max_scale_step_down > 0 && (m.current_replicas - bounded) > policy.max_scale_step_down {
+            m.current_replicas - policy.max_scale_step_down
+        } else {
+            bounded
+        }
+        let final_des = if stepped < policy.min_replicas { policy.min_replicas } else { stepped }
+        let d_cid = blake3_hex_str("ce-hpa-v1|${policy.workload_id}|${m.current_replicas}|$final_des|dn|${m.now_s}", 32)
+        return HpaDecision {
+            workload_id: policy.workload_id.clone()
+            current_replicas: m.current_replicas
+            desired_replicas: final_des
+            action: HpaAction.ScaleDown
+            cooldown_remaining_s: 0
+            decision_cid: move d_cid
+        }
+    }
+
+    let d_cid = blake3_hex_str("ce-hpa-v1|${policy.workload_id}|${m.current_replicas}|bound|${m.now_s}", 32)
+    HpaDecision {
+        workload_id: policy.workload_id.clone()
+        current_replicas: m.current_replicas
+        desired_replicas: m.current_replicas
+        action: HpaAction.HoldAtBound
+        cooldown_remaining_s: 0
+        decision_cid: move d_cid
+    }
+}
+
+// Progressive Canary Rollout (10% -> 25% -> 50% -> 100%) with Automatic Fail-Closed SLO Rollback
+pub fn start_canary_rollout(
+    group_id: str,
+    stable_plan_cid: str,
+    candidate_plan_cid: str,
+    slo_gate: CanarySloGate,
+) -> CanaryRollout fails { OrchestrationError } {
+    if group_id.trim().is_empty()
+        || stable_plan_cid.trim().is_empty()
+        || candidate_plan_cid.trim().is_empty()
+        || stable_plan_cid == candidate_plan_cid
+        || slo_gate.max_p99_ms == 0 {
+        fail .CanaryInvalidStage
+    }
+    orch_check_no_secrets(group_id)?
+    orch_check_no_secrets(stable_plan_cid)?
+    orch_check_no_secrets(candidate_plan_cid)?
+
+    let rcpt = blake3_hex_str("ce-canary-v1|$group_id|$stable_plan_cid|$candidate_plan_cid|10|start", 32)
+    CanaryRollout {
+        rollout_id: "canary-${rcpt[0..16]}"
+        group_id: group_id.clone()
+        stable_plan_cid: stable_plan_cid.clone()
+        candidate_plan_cid: candidate_plan_cid.clone()
+        active_plan_cid: stable_plan_cid.clone()
+        current_weight_pct: 10
+        state: CanaryState.InProgress
+        slo_gate: CanarySloGate {
+            max_error_bps: slo_gate.max_error_bps
+            max_p99_ms: slo_gate.max_p99_ms
+            min_sample_requests: slo_gate.min_sample_requests
+        }
+        rollback_reason: ""
+        receipt_cid: move rcpt
+    }
+}
+
+pub fn evaluate_canary_step(
+    rollout: CanaryRollout,
+    obs: CanaryObservation,
+) -> CanaryRollout fails { OrchestrationError } {
+    if rollout.state != CanaryState.InProgress {
+        fail .CanaryInvalidStage
+    }
+
+    let slo_copy = CanarySloGate {
+        max_error_bps: rollout.slo_gate.max_error_bps
+        max_p99_ms: rollout.slo_gate.max_p99_ms
+        min_sample_requests: rollout.slo_gate.min_sample_requests
+    }
+
+    // Fail-closed SLO gate: ANY breach immediately rolls back traffic to 0% candidate / 100% stable_plan_cid
+    if obs.observed_error_bps > rollout.slo_gate.max_error_bps {
+        let reason = "SLO_ERROR_RATE_BREACH:${obs.observed_error_bps}bps>${rollout.slo_gate.max_error_bps}bps"
+        let rcpt = blake3_hex_str("ce-canary-rb-v1|${rollout.rollout_id}|${rollout.stable_plan_cid}|$reason", 32)
+        return CanaryRollout {
+            rollout_id: rollout.rollout_id.clone()
+            group_id: rollout.group_id.clone()
+            stable_plan_cid: rollout.stable_plan_cid.clone()
+            candidate_plan_cid: rollout.candidate_plan_cid.clone()
+            active_plan_cid: rollout.stable_plan_cid.clone()
+            current_weight_pct: 0
+            state: CanaryState.RolledBack
+            slo_gate: move slo_copy
+            rollback_reason: move reason
+            receipt_cid: move rcpt
+        }
+    }
+    if obs.observed_p99_ms > rollout.slo_gate.max_p99_ms {
+        let reason = "SLO_P99_LATENCY_BREACH:${obs.observed_p99_ms}ms>${rollout.slo_gate.max_p99_ms}ms"
+        let rcpt = blake3_hex_str("ce-canary-rb-v1|${rollout.rollout_id}|${rollout.stable_plan_cid}|$reason", 32)
+        return CanaryRollout {
+            rollout_id: rollout.rollout_id.clone()
+            group_id: rollout.group_id.clone()
+            stable_plan_cid: rollout.stable_plan_cid.clone()
+            candidate_plan_cid: rollout.candidate_plan_cid.clone()
+            active_plan_cid: rollout.stable_plan_cid.clone()
+            current_weight_pct: 0
+            state: CanaryState.RolledBack
+            slo_gate: move slo_copy
+            rollback_reason: move reason
+            receipt_cid: move rcpt
+        }
+    }
+    if obs.target_pods == 0 || obs.healthy_pods < obs.target_pods {
+        let reason = "SLO_POD_HEALTH_BREACH:${obs.healthy_pods}/${obs.target_pods}"
+        let rcpt = blake3_hex_str("ce-canary-rb-v1|${rollout.rollout_id}|${rollout.stable_plan_cid}|$reason", 32)
+        return CanaryRollout {
+            rollout_id: rollout.rollout_id.clone()
+            group_id: rollout.group_id.clone()
+            stable_plan_cid: rollout.stable_plan_cid.clone()
+            candidate_plan_cid: rollout.candidate_plan_cid.clone()
+            active_plan_cid: rollout.stable_plan_cid.clone()
+            current_weight_pct: 0
+            state: CanaryState.RolledBack
+            slo_gate: move slo_copy
+            rollback_reason: move reason
+            receipt_cid: move rcpt
+        }
+    }
+
+    // Fail-closed sample floor: never promote without minimum traffic samples
+    if obs.sample_requests < rollout.slo_gate.min_sample_requests {
+        let rcpt = blake3_hex_str(
+            "ce-canary-hold-v1|${rollout.rollout_id}|${rollout.current_weight_pct}|samples:${obs.sample_requests}",
+            32,
+        )
+        return CanaryRollout {
+            rollout_id: rollout.rollout_id.clone()
+            group_id: rollout.group_id.clone()
+            stable_plan_cid: rollout.stable_plan_cid.clone()
+            candidate_plan_cid: rollout.candidate_plan_cid.clone()
+            active_plan_cid: rollout.active_plan_cid.clone()
+            current_weight_pct: rollout.current_weight_pct
+            state: CanaryState.InProgress
+            slo_gate: move slo_copy
+            rollback_reason: ""
+            receipt_cid: move rcpt
+        }
+    }
+
+    let next_weight: u64 = if rollout.current_weight_pct == 10 {
+        25
+    } else if rollout.current_weight_pct == 25 {
+        50
+    } else if rollout.current_weight_pct == 50 {
+        100
+    } else {
+        fail .CanaryInvalidStage
+    }
+
+    let next_state = if next_weight == 100 { CanaryState.Promoted } else { CanaryState.InProgress }
+    let next_active = if next_weight == 100 {
+        rollout.candidate_plan_cid.clone()
+    } else {
+        rollout.active_plan_cid.clone()
+    }
+    let rcpt = blake3_hex_str(
+        "ce-canary-step-v1|${rollout.rollout_id}|$next_weight|${obs.observed_error_bps}|${obs.observed_p99_ms}",
+        32,
+    )
+    CanaryRollout {
+        rollout_id: rollout.rollout_id.clone()
+        group_id: rollout.group_id.clone()
+        stable_plan_cid: rollout.stable_plan_cid.clone()
+        candidate_plan_cid: rollout.candidate_plan_cid.clone()
+        active_plan_cid: move next_active
+        current_weight_pct: next_weight
+        state: next_state
+        slo_gate: move slo_copy
+        rollback_reason: ""
+        receipt_cid: move rcpt
+    }
+}

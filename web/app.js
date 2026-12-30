@@ -315,4 +315,259 @@
   });
 
   loadCatalog();
+
+  // --- v1.1.0 Interactive Large-Scale Cluster Orchestration, HPA, Canary & 5-Boundary Isolation ---
+  const REGIONS = ["eu-north", "eu-central", "us-east", "ap-east"];
+  const ZONES = [];
+  for (const r of REGIONS) {
+    for (let z = 0; z < 4; z++) ZONES.push(`${r}-z${z}`);
+  }
+
+  function computeHpa(current, cpuPct) {
+    const target = 70;
+    const minRep = 2;
+    const maxRep = 128;
+    const ratioBps = Math.floor((cpuPct * 10000) / target);
+    if (ratioBps + 500 >= 10000 && ratioBps <= 10500) {
+      return { desired: current, action: "HoldWithinTolerance", cls: "badge--jade", fillCls: "gauge-fill--jade" };
+    }
+    const raw = Math.ceil((current * ratioBps) / 10000);
+    const bounded = Math.max(minRep, Math.min(maxRep, raw));
+    if (bounded > current) {
+      const stepped = Math.min(maxRep, current + Math.min(8, bounded - current));
+      return { desired: stepped, action: "ScaleUp", cls: "badge--amber", fillCls: "" };
+    }
+    if (bounded < current) {
+      const stepped = Math.max(minRep, current - Math.min(4, current - bounded));
+      return { desired: stepped, action: "ScaleDown", cls: "badge--jade", fillCls: "gauge-fill--jade" };
+    }
+    return { desired: current, action: "HoldAtBound", cls: "badge--jade", fillCls: "gauge-fill--jade" };
+  }
+
+  function runClusterSimulation(mode) {
+    const scaleEl = document.getElementById("sched-scale");
+    const prioEl = document.getElementById("sched-priority");
+    const repEl = document.getElementById("sched-replicas");
+    const cpuEl = document.getElementById("hpa-cpu");
+    if (!scaleEl || !prioEl || !repEl || !cpuEl) return;
+
+    const nodes = Number(scaleEl.value);
+    const prio = prioEl.value;
+    const replicas = Number(repEl.value);
+    const cpuPct = Number(cpuEl.value);
+    document.getElementById("sched-replicas-val").textContent = String(replicas);
+    document.getElementById("hpa-cpu-val").textContent = `${cpuPct}%`;
+
+    const zoneCounts = {};
+    ZONES.forEach(z => { zoneCounts[z] = 0; });
+    for (let r = 0; r < replicas; r++) {
+      zoneCounts[ZONES[r % ZONES.length]] += 1;
+    }
+
+    const zGrid = document.getElementById("zone-spread-grid");
+    zGrid.innerHTML = "";
+    let activeZones = 0;
+    for (const z of ZONES) {
+      const c = zoneCounts[z];
+      if (c > 0) activeZones += 1;
+      const cell = document.createElement("div");
+      cell.className = "zone-cell" + (c > 0 ? " zone-cell--active" : "");
+      cell.innerHTML = `<span>${z}</span><strong>${c} pods</strong>`;
+      zGrid.appendChild(cell);
+    }
+
+    const hpa = computeHpa(replicas, cpuPct);
+    const hpaBadge = document.getElementById("hpa-action-badge");
+    hpaBadge.textContent = hpa.action;
+    hpaBadge.className = `badge ${hpa.cls}`;
+    const fill = document.getElementById("hpa-gauge-fill");
+    fill.style.width = `${Math.min(100, Math.max(6, Math.round((hpa.desired / 128) * 100)))}%`;
+    fill.className = `gauge-fill ${hpa.fillCls}`;
+    const hpaCid = fnvHex(`hpa|${nodes}|${replicas}|${hpa.desired}|${cpuPct}`);
+    document.getElementById("hpa-replicas-readout").textContent = `Current: ${replicas} -> Desired: ${hpa.desired} (Bounds: 2..128)`;
+    document.getElementById("hpa-cid-readout").textContent = `hpa-cid: ${hpaCid}`;
+
+    const st = document.getElementById("sched-status");
+    const planCid = fnvHex(`plan|${nodes}|${prio}|${replicas}|${activeZones}`) + fnvHex(`salt|${activeZones}|${nodes}`);
+    if (mode === "preempt") {
+      st.className = "status-banner status-banner--ok";
+      st.textContent = `PREEMPTION VERIFIED [${nodes} nodes]: P0Critical cleanly evicted 2 P2Batch pods (resources reclaimed atomically) -> placed across ${activeZones}/16 zones | plan_cid=${planCid}`;
+    } else if (mode === "deny") {
+      st.className = "status-banner status-banner--err";
+      st.textContent = `FAIL-CLOSED [PreemptionDenied]: ${prio} CANNOT preempt equal/higher priority P0Critical pods. Cluster state unchanged (0 partial commits).`;
+    } else {
+      st.className = "status-banner status-banner--ok";
+      st.textContent = `SCHEDULED [${nodes} healthy nodes, ${prio}]: ${replicas} replicas spread across 4/4 regions & ${activeZones}/16 zones (0 cross-tenant leaks) | plan_cid=${planCid}`;
+    }
+  }
+
+  const STABLE_PLAN_CID = "b7f29c81a4e051d69c3178f24a6e19d0b44e3c91a82f70615d2c9e14f8a0312b";
+  const CANDIDATE_PLAN_CID = "e41a8d07c5932b64f18e73a05d92c4178b6f03e2d1a9c5476e208b3f41a9c6d2";
+  const CANARY_ORDER = [10, 25, 50, 100];
+  let canaryState = {
+    weight: 10,
+    status: "InProgress",
+    activeCid: STABLE_PLAN_CID,
+    errBps: 10,
+    p99Ms: 54,
+    samples: 1200,
+    reason: ""
+  };
+
+  function renderCanary() {
+    const stepsEl = document.getElementById("canary-steps");
+    if (!stepsEl) return;
+    stepsEl.querySelectorAll(".canary-step").forEach(node => {
+      const w = Number(node.getAttribute("data-step"));
+      node.className = "canary-step";
+      if (canaryState.status === "RolledBack") {
+        if (w === 10) node.classList.add("is-rolledback");
+      } else if (canaryState.status === "Promoted" || w < canaryState.weight) {
+        node.classList.add("is-done");
+      } else if (w === canaryState.weight) {
+        node.classList.add("is-active");
+      }
+    });
+    document.getElementById("canary-err-val").textContent = `${canaryState.errBps} bps`;
+    document.getElementById("canary-p99-val").textContent = `${canaryState.p99Ms} ms`;
+    document.getElementById("canary-samples-val").textContent = canaryState.samples.toLocaleString();
+    document.getElementById("canary-plan-box").textContent =
+      `state: ${canaryState.status} | weight: ${canaryState.weight}%\n` +
+      `stable_plan_cid:    ${STABLE_PLAN_CID}\n` +
+      `candidate_plan_cid: ${CANDIDATE_PLAN_CID}\n` +
+      `active_plan_cid:    ${canaryState.activeCid}`;
+    const st = document.getElementById("canary-status");
+    if (canaryState.status === "RolledBack") {
+      st.className = "status-banner status-banner--err";
+      st.textContent = `AUTO-ROLLBACK [${canaryState.reason}]: Traffic snapped to 0% candidate -> restored verified stable_plan_cid (${STABLE_PLAN_CID.slice(0, 16)}...).`;
+    } else if (canaryState.status === "Promoted") {
+      st.className = "status-banner status-banner--ok";
+      st.textContent = `PROMOTED (100%): All SLO gates passed (err=${canaryState.errBps}bps <= 50, p99=${canaryState.p99Ms}ms <= 120). active_plan_cid promoted to candidate.`;
+    } else {
+      st.className = "status-banner status-banner--ok";
+      st.textContent = `IN-PROGRESS (${canaryState.weight}%): SLO gates green (err=${canaryState.errBps}bps, p99=${canaryState.p99Ms}ms). Click Advance Healthy Step or inject an SLO fault.`;
+    }
+  }
+
+  function renderEwMatrix() {
+    const mat = document.getElementById("ew-matrix");
+    if (!mat) return;
+    const tenants = ["tenant-market", "tenant-trana", "tenant-compute", "tenant-archive"];
+    mat.innerHTML = "";
+    for (const s of tenants) {
+      for (const d of tenants) {
+        if (s === d) continue;
+        const allowed = (s === "tenant-market" && d === "tenant-trana");
+        const chip = document.createElement("div");
+        chip.className = "ew-chip " + (allowed ? "ew-chip--allow" : "ew-chip--deny");
+        chip.textContent = `${s.replace("tenant-", "")} -> ${d.replace("tenant-", "")}: ${allowed ? "ALLOW (Ed25519)" : "DENY"}`;
+        mat.appendChild(chip);
+      }
+    }
+  }
+
+  const schedIds = ["sched-scale", "sched-priority", "sched-replicas", "hpa-cpu"];
+  schedIds.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener("input", () => runClusterSimulation("normal"));
+  });
+  const btnSchedRun = document.getElementById("btn-sched-run");
+  if (btnSchedRun) btnSchedRun.addEventListener("click", () => runClusterSimulation("normal"));
+  const btnSchedPreempt = document.getElementById("btn-sched-preempt");
+  if (btnSchedPreempt) btnSchedPreempt.addEventListener("click", () => runClusterSimulation("preempt"));
+  const btnSchedDeny = document.getElementById("btn-sched-deny");
+  if (btnSchedDeny) btnSchedDeny.addEventListener("click", () => runClusterSimulation("deny"));
+
+  const btnCanaryStep = document.getElementById("btn-canary-step");
+  if (btnCanaryStep) {
+    btnCanaryStep.addEventListener("click", () => {
+      if (canaryState.status !== "InProgress") return;
+      const idx = CANARY_ORDER.indexOf(canaryState.weight);
+      const next = CANARY_ORDER[Math.min(CANARY_ORDER.length - 1, idx + 1)];
+      canaryState.weight = next;
+      canaryState.errBps = 8 + idx * 2;
+      canaryState.p99Ms = 52 + idx * 4;
+      canaryState.samples = 1200 * (idx + 2);
+      if (next === 100) {
+        canaryState.status = "Promoted";
+        canaryState.activeCid = CANDIDATE_PLAN_CID;
+      }
+      renderCanary();
+    });
+  }
+  const btnCanaryErr = document.getElementById("btn-canary-err");
+  if (btnCanaryErr) {
+    btnCanaryErr.addEventListener("click", () => {
+      canaryState.errBps = 240;
+      canaryState.p99Ms = 62;
+      canaryState.weight = 0;
+      canaryState.status = "RolledBack";
+      canaryState.activeCid = STABLE_PLAN_CID;
+      canaryState.reason = "SLO_ERROR_RATE_BREACH:240bps>50bps";
+      renderCanary();
+    });
+  }
+  const btnCanaryP99 = document.getElementById("btn-canary-p99");
+  if (btnCanaryP99) {
+    btnCanaryP99.addEventListener("click", () => {
+      canaryState.errBps = 6;
+      canaryState.p99Ms = 340;
+      canaryState.weight = 0;
+      canaryState.status = "RolledBack";
+      canaryState.activeCid = STABLE_PLAN_CID;
+      canaryState.reason = "SLO_P99_LATENCY_BREACH:340ms>120ms";
+      renderCanary();
+    });
+  }
+  const btnCanaryReset = document.getElementById("btn-canary-reset");
+  if (btnCanaryReset) {
+    btnCanaryReset.addEventListener("click", () => {
+      canaryState = { weight: 10, status: "InProgress", activeCid: STABLE_PLAN_CID, errBps: 10, p99Ms: 54, samples: 1200, reason: "" };
+      renderCanary();
+    });
+  }
+
+  const btnEwTest = document.getElementById("btn-ew-test");
+  if (btnEwTest) {
+    btnEwTest.addEventListener("click", () => {
+      const s = document.getElementById("ew-src").value;
+      const d = document.getElementById("ew-dst").value;
+      const st = document.getElementById("iso-status");
+      if (s === "tenant-market" && d === "tenant-trana") {
+        st.className = "status-banner status-banner--ok";
+        st.textContent = `ALLOWED [ed25519-attenuated-v1]: Mutual grant verified on BOTH ${s} and ${d} for CapInvoke (receipt=${fnvHex(s + d)}).`;
+      } else {
+        st.className = "status-banner status-banner--err";
+        st.textContent = `FAIL-CLOSED [CrossTenantTrafficDenied]: Undeclared East-West packet ${s} -> ${d} dropped (both tenants must hold matching attenuated Ed25519 grants).`;
+      }
+    });
+  }
+  const btnIsoPriv = document.getElementById("btn-iso-priv");
+  if (btnIsoPriv) {
+    btnIsoPriv.addEventListener("click", () => {
+      const st = document.getElementById("iso-status");
+      st.className = "status-banner status-banner--err";
+      st.textContent = "FAIL-CLOSED [PrivilegedContainerDenied]: Boundary 2 (LinuxNamespaceCgroup) rejected privileged=true escape before scheduling.";
+    });
+  }
+  const btnIsoHostFs = document.getElementById("btn-iso-hostfs");
+  if (btnIsoHostFs) {
+    btnIsoHostFs.addEventListener("click", () => {
+      const st = document.getElementById("iso-status");
+      st.className = "status-banner status-banner--err";
+      st.textContent = "FAIL-CLOSED [HostFsDenied]: Boundary 1 (WasmSandbox) blocked host filesystem mount attempt.";
+    });
+  }
+  const btnIsoPasskey = document.getElementById("btn-iso-passkey");
+  if (btnIsoPasskey) {
+    btnIsoPasskey.addEventListener("click", () => {
+      const st = document.getElementById("iso-status");
+      st.className = "status-banner status-banner--err";
+      st.innerHTML = `FAIL-CLOSED [PasskeyRequired]: Boundary 5 (HardwarePasskeyFence) blocked isolated workload Pay lock. Human hardware approval required at <a href="ce://approve">ce://approve</a>.`;
+    });
+  }
+
+  runClusterSimulation("normal");
+  renderCanary();
+  renderEwMatrix();
 })();

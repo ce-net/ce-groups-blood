@@ -12,15 +12,15 @@
   --ce-crimson: #ff4258;
   --ce-jade: #9bd16b;
   --ink-on-accent: #090909;
-  --font-display: "Space Grotesk", "Helvetica Neue", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-body: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  --font-display: "Orbitron", "Oxanium", "Space Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-body: "Oxanium", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
   --font-mono: "JetBrains Mono", "Berkeley Mono", "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace;
   --max-width: 1280px;
   --radius: 3px;
 }
 
 * { box-sizing: border-box; }
-html, body { margin: 0; padding: 0; background: var(--ink-void); color: var(--ink-bone); font-family: var(--font-body); line-height: 1.5; }
+html, body { margin: 0; padding: 0; max-width: 100%; overflow-x: clip; background: var(--ink-void); color: var(--ink-bone); font-family: var(--font-body); line-height: 1.5; }
 a { color: var(--ce-amber); text-decoration: none; }
 a:hover { text-decoration: underline; }
 code, pre { font-family: var(--font-mono); }
@@ -168,6 +168,118 @@ code, pre { font-family: var(--font-mono); }
 .edge-item {
   background: var(--ink-void); border: 1px solid var(--ink-rule); border-radius: 2px;
   padding: 0.5rem 0.65rem; font-family: var(--font-mono); font-size: 0.73rem;
+  overflow-wrap: anywhere;
 }
 .edge-item strong { color: var(--ce-amber); }
+
+.orch-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+.panel-box, .card, .kpi { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.orch-sub { font-size: 0.84rem; color: var(--ink-note); margin: 0 0 0.75rem; }
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  gap: 0.6rem;
+  margin-bottom: 0.7rem;
+}
+.field-group { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+.field-label {
+  font-family: var(--font-mono); font-size: 0.7rem; text-transform: uppercase;
+  letter-spacing: 0.06em; color: var(--ink-note);
+}
+.field-input, .field-select {
+  width: 100%; max-width: 100%; background: var(--ink-void); color: var(--ink-bone-bright);
+  border: 1px solid var(--ink-rule-strong); border-radius: 2px; padding: 0.4rem 0.5rem;
+  font-family: var(--font-mono); font-size: 0.76rem;
+}
+.field-range { width: 100%; accent-color: var(--ce-amber); cursor: pointer; }
+.btn-row { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-top: 0.55rem; }
+
+.zone-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.35rem;
+  margin: 0.7rem 0;
+}
+.zone-cell {
+  background: var(--ink-void); border: 1px solid var(--ink-rule); border-radius: 2px;
+  padding: 0.35rem 0.4rem; font-family: var(--font-mono); font-size: 0.68rem;
+  text-align: center; min-width: 0; overflow-wrap: anywhere;
+}
+.zone-cell--active { border-color: rgba(155, 209, 107, 0.6); color: var(--ce-jade); }
+.zone-cell strong { display: block; font-size: 0.76rem; color: var(--ink-bone-bright); }
+
+.gauge-box {
+  background: var(--ink-void); border: 1px solid var(--ink-rule); border-radius: 2px;
+  padding: 0.6rem 0.7rem; margin: 0.65rem 0;
+}
+.gauge-head {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.4rem;
+  font-family: var(--font-mono); font-size: 0.72rem; margin-bottom: 0.4rem;
+}
+.gauge-track {
+  width: 100%; height: 10px; background: var(--ink-panel);
+  border: 1px solid var(--ink-rule-strong); border-radius: 2px; overflow: hidden;
+}
+.gauge-fill {
+  height: 100%; width: 50%; background: var(--ce-amber);
+  transition: width 160ms ease, background-color 160ms ease;
+}
+.gauge-fill--jade { background: var(--ce-jade); }
+.gauge-fill--crimson { background: var(--ce-crimson); }
+
+.canary-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.4rem;
+  margin: 0.7rem 0;
+}
+.canary-step {
+  background: var(--ink-void); border: 1px solid var(--ink-rule); border-radius: 2px;
+  padding: 0.5rem 0.35rem; text-align: center; font-family: var(--font-mono); font-size: 0.72rem;
+  color: var(--ink-muted); min-width: 0;
+}
+.canary-step.is-done { border-color: rgba(155, 209, 107, 0.65); color: var(--ce-jade); }
+.canary-step.is-active { border-color: var(--ce-amber); color: var(--ce-amber); background: rgba(245, 165, 36, 0.1); }
+.canary-step.is-rolledback { border-color: var(--ce-crimson); color: var(--ce-crimson); background: rgba(255, 66, 88, 0.1); }
+
+.slo-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.45rem;
+  margin: 0.6rem 0;
+}
+.slo-card {
+  background: var(--ink-void); border: 1px solid var(--ink-rule); border-radius: 2px;
+  padding: 0.45rem 0.5rem; font-family: var(--font-mono); font-size: 0.7rem; min-width: 0;
+}
+.slo-card strong { display: block; font-size: 0.86rem; color: var(--ink-bone-bright); margin-top: 0.12rem; }
+
+.boundary-list { display: flex; flex-direction: column; gap: 0.45rem; margin-bottom: 0.75rem; }
+.boundary-row {
+  background: var(--ink-void); border: 1px solid var(--ink-rule); border-radius: 2px;
+  padding: 0.5rem 0.65rem; display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: space-between; gap: 0.4rem; font-family: var(--font-mono); font-size: 0.72rem;
+}
+.boundary-row strong { color: var(--ink-bone-bright); }
+.boundary-meta { color: var(--ink-note); font-size: 0.69rem; width: 100%; }
+
+.ew-matrix {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  gap: 0.35rem;
+  margin: 0.6rem 0;
+}
+.ew-chip {
+  background: var(--ink-void); border: 1px solid var(--ink-rule); border-radius: 2px;
+  padding: 0.32rem 0.45rem; font-family: var(--font-mono); font-size: 0.67rem;
+  overflow-wrap: anywhere;
+}
+.ew-chip--allow { border-color: rgba(155, 209, 107, 0.65); color: var(--ce-jade); }
+.ew-chip--deny { border-color: rgba(255, 66, 88, 0.5); color: var(--ce-crimson); }
+
 .footer { padding: 1.5rem 0 2.5rem; font-family: var(--font-mono); font-size: 0.74rem; color: var(--ink-muted); }

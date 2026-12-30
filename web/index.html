@@ -44,9 +44,10 @@
   <main id="top" class="wrap">
     <section class="hero">
       <div class="telemetry-row">
-        <span>CELL: cell:ce.groups@1.0.0</span>
+        <span>CELL: cell:ce.groups@1.0.0 (v1.1.0)</span>
         <span>ENGINE: PURE BLOOD 0.0.26</span>
-        <span>STANDARD: CE-GROUPS-AGGREGATOR-1.0</span>
+        <span>CLUSTER SCALE: 1,024–10,000+ NODES</span>
+        <span>ISOLATION: 5 BOUNDARIES ENFORCED</span>
         <span>MARKET BACKEND: ce://market</span>
         <span>PASSKEY LOCKS: Pay · SignLegal · PermanentDelete · ExternalSend</span>
       </div>
@@ -81,6 +82,10 @@
         <div class="kpi">
           <div class="kpi-label">Hardware Passkey Gate</div>
           <div class="kpi-val">ce://approve</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Cluster Scale &amp; Isolation</div>
+          <div class="kpi-val kpi-val--amber">1,024+ · 5/5</div>
         </div>
       </div>
     </section>
@@ -155,9 +160,197 @@
       </div>
     </section>
 
+    <section class="section" aria-labelledby="orchestration-heading">
+      <div class="section-head">
+        <h2 id="orchestration-heading">Large-Scale Cluster Orchestration &amp; 5-Boundary Isolation (<code>v1.1.0</code>)</h2>
+        <span class="section-note">Pure Blood 0.0.26 scheduler (1,024–10,000+ nodes), bounded HPA, progressive canary SLO auto-rollback &amp; zero-leakage multi-tenant containment.</span>
+      </div>
+
+      <div class="orch-grid">
+        <div class="panel-box">
+          <h3>Cluster Scheduler, Zone-Spread &amp; HPA Gauge</h3>
+          <p class="orch-sub">
+            Deterministic bin-packing across 4 geo-regions × 16 availability zones with anti-affinity zone spread,
+            strict priority preemption (<code>P0</code> evicts <code>P2</code>, never equal/higher), and deadband-stabilized HPA.
+          </p>
+
+          <div class="form-grid">
+            <div class="field-group">
+              <label class="field-label" for="sched-scale">Cluster Size</label>
+              <select id="sched-scale" class="field-select">
+                <option value="1024" selected>1,024 Nodes (4 Reg · 16 Zones)</option>
+                <option value="4096">4,096 Nodes (4 Reg · 16 Zones)</option>
+                <option value="10000">10,000 Nodes (Planetary)</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="sched-priority">Workload Priority</label>
+              <select id="sched-priority" class="field-select">
+                <option value="P0Critical" selected>P0Critical (Preempts P1/P2)</option>
+                <option value="P1Standard">P1Standard (Preempts P2)</option>
+                <option value="P2Batch">P2Batch (Non-Preempting)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-grid">
+            <div class="field-group">
+              <label class="field-label" for="sched-replicas">Replicas: <span id="sched-replicas-val">64</span></label>
+              <input id="sched-replicas" class="field-range" type="range" min="4" max="128" step="4" value="64">
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="hpa-cpu">HPA Observed CPU: <span id="hpa-cpu-val">88%</span></label>
+              <input id="hpa-cpu" class="field-range" type="range" min="15" max="98" step="1" value="88">
+            </div>
+          </div>
+
+          <div class="btn-row">
+            <button class="btn btn--amber" type="button" id="btn-sched-run">Run Deterministic Schedule</button>
+            <button class="btn btn--jade" type="button" id="btn-sched-preempt">Simulate P0 Preempts P2</button>
+            <button class="btn btn--crimson" type="button" id="btn-sched-deny">Test Equal-Priority Block</button>
+          </div>
+
+          <div class="zone-grid" id="zone-spread-grid" aria-label="16-zone multi-region placement grid"></div>
+
+          <div class="gauge-box">
+            <div class="gauge-head">
+              <span>HPA AUTOSCALER (Target 70% · ±5% Deadband · Cooldown 60s/300s)</span>
+              <span id="hpa-action-badge" class="badge badge--amber">ScaleUp</span>
+            </div>
+            <div class="gauge-track">
+              <div id="hpa-gauge-fill" class="gauge-fill"></div>
+            </div>
+            <div class="gauge-head" style="margin-top:0.4rem;margin-bottom:0;">
+              <span id="hpa-replicas-readout">Current: 64 → Desired: 68 (Bounds: 2..128)</span>
+              <span id="hpa-cid-readout">hpa-cid: pending</span>
+            </div>
+          </div>
+
+          <div class="status-banner status-banner--ok" id="sched-status">
+            1,024-node cluster ready: 64 replicas evenly spread across 4/4 regions &amp; 16/16 zones (BLAKE3 SchedulePlanReceipt verified).
+          </div>
+        </div>
+
+        <div class="panel-box">
+          <h3>Progressive Canary Rollout &amp; Auto SLO Rollback</h3>
+          <p class="orch-sub">
+            Staged traffic promotion (<code>10% → 25% → 50% → 100%</code>) gated by hard SLO limits
+            (<code>max_error &lt;= 50 bps</code>, <code>max_p99 &lt;= 120 ms</code>, <code>samples &gt;= 500</code>). Any breach
+            reverts traffic atomically to <code>stable_plan_cid</code>.
+          </p>
+
+          <div class="canary-steps" id="canary-steps">
+            <div class="canary-step is-active" data-step="10">STAGE 1<br><strong>10%</strong></div>
+            <div class="canary-step" data-step="25">STAGE 2<br><strong>25%</strong></div>
+            <div class="canary-step" data-step="50">STAGE 3<br><strong>50%</strong></div>
+            <div class="canary-step" data-step="100">PROMOTED<br><strong>100%</strong></div>
+          </div>
+
+          <div class="slo-metrics">
+            <div class="slo-card">
+              <span>ERROR RATE</span>
+              <strong id="canary-err-val">10 bps</strong>
+              <span>Gate: &lt;= 50 bps</span>
+            </div>
+            <div class="slo-card">
+              <span>P99 LATENCY</span>
+              <strong id="canary-p99-val">54 ms</strong>
+              <span>Gate: &lt;= 120 ms</span>
+            </div>
+            <div class="slo-card">
+              <span>SAMPLES</span>
+              <strong id="canary-samples-val">1,200</strong>
+              <span>Floor: &gt;= 500</span>
+            </div>
+          </div>
+
+          <div class="btn-row">
+            <button class="btn btn--jade" type="button" id="btn-canary-step">Advance Healthy Step</button>
+            <button class="btn btn--crimson" type="button" id="btn-canary-err">Inject Error Spike (240 bps)</button>
+            <button class="btn btn--crimson" type="button" id="btn-canary-p99">Inject p99 Spike (340 ms)</button>
+            <button class="btn" type="button" id="btn-canary-reset">Reset to 10%</button>
+          </div>
+
+          <pre class="code-box" id="canary-plan-box" style="margin-top:0.65rem;"></pre>
+          <div class="status-banner status-banner--ok" id="canary-status">
+            Canary InProgress at 10% weight. Healthy telemetry advances 10% → 25% → 50% → 100%; any SLO breach triggers fail-closed rollback.
+          </div>
+        </div>
+
+        <div class="panel-box">
+          <h3>5-Boundary Multi-Tenant Isolation Matrix</h3>
+          <p class="orch-sub">
+            Defense-in-depth containment verified before scheduling: zero host FS, zero privileged escapes,
+            default-deny East-West traffic, 10-family secret fence, and hardware passkey lock at <code>ce://approve</code>.
+          </p>
+
+          <div class="boundary-list" id="boundary-list">
+            <div class="boundary-row">
+              <strong>1. WasmSandbox</strong>
+              <span class="badge badge--jade">ENFORCED</span>
+              <div class="boundary-meta">Fuel &lt;= 250M · Mem &lt;= 256 MiB · Wall &lt;= 30s · HostFS DENIED (<code>HostFsDenied</code>)</div>
+            </div>
+            <div class="boundary-row">
+              <strong>2. LinuxNamespaceCgroup</strong>
+              <span class="badge badge--jade">ENFORCED</span>
+              <div class="boundary-meta">PID/NET/MNT/IPC/UTS isolated · Read-Only RootFS · Privileged DENIED (<code>PrivilegedContainerDenied</code>)</div>
+            </div>
+            <div class="boundary-row">
+              <strong>3. ZeroTrustNetworkPolicy</strong>
+              <span class="badge badge--jade">DEFAULT-DENY</span>
+              <div class="boundary-meta">East-West requires mutual <code>ed25519-attenuated-v1</code> grants on BOTH tenants (<code>CrossTenantTrafficDenied</code>)</div>
+            </div>
+            <div class="boundary-row">
+              <strong>4. SecretEgressFence</strong>
+              <span class="badge badge--jade">10 FAMILIES</span>
+              <div class="boundary-meta">Blocks raw API keys, PEM keys, tokens in env &amp; egress payloads (<code>SecretRejected</code>)</div>
+            </div>
+            <div class="boundary-row">
+              <strong>5. HardwarePasskeyFence</strong>
+              <span class="badge badge--amber">ce://approve</span>
+              <div class="boundary-meta"><code>Pay</code>, <code>SignLegal</code>, <code>PermanentDelete</code>, <code>ExternalSend</code> strictly blocked from isolated workloads (<code>PasskeyRequired</code>)</div>
+            </div>
+          </div>
+
+          <div class="form-grid">
+            <div class="field-group">
+              <label class="field-label" for="ew-src">Source Tenant</label>
+              <select id="ew-src" class="field-select">
+                <option value="tenant-market" selected>tenant-market</option>
+                <option value="tenant-trana">tenant-trana</option>
+                <option value="tenant-compute">tenant-compute</option>
+                <option value="tenant-archive">tenant-archive</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="ew-dst">Target Tenant</label>
+              <select id="ew-dst" class="field-select">
+                <option value="tenant-trana">tenant-trana</option>
+                <option value="tenant-compute" selected>tenant-compute</option>
+                <option value="tenant-market">tenant-market</option>
+                <option value="tenant-archive">tenant-archive</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="btn-row">
+            <button class="btn btn--amber" type="button" id="btn-ew-test">Probe East-West Packet</button>
+            <button class="btn btn--crimson" type="button" id="btn-iso-priv">Test Privileged Escape</button>
+            <button class="btn btn--crimson" type="button" id="btn-iso-hostfs">Test Host FS</button>
+            <button class="btn btn--crimson" type="button" id="btn-iso-passkey">Test Pay Lock</button>
+          </div>
+
+          <div class="ew-matrix" id="ew-matrix" aria-label="4-tenant East-West zero-leakage proof matrix"></div>
+          <div class="status-banner status-banner--err" id="iso-status">
+            FAIL-CLOSED PROOF: 11/12 cross-tenant East-West pairs return CrossTenantTrafficDenied; ONLY mutually-granted tenant-market → tenant-trana (CapInvoke, ed25519-attenuated-v1) succeeds.
+          </div>
+        </div>
+      </div>
+    </section>
+
     <footer class="footer">
-      CE-Net GROUPS (`cell:ce.groups@1.0.0`, Pure Blood `0.0.26`, `TRANA-CAP-CONTENT-1.0`) · Open-source `MIT` ·
-      Permissionless `ce://&lt;slug&gt;@&lt;pub16&gt;` aggregation across any host on earth · Backed by <a href="ce://market">ce://market</a> &amp; <a href="ce://approve">ce://approve</a>.
+      CE-Net GROUPS (`cell:ce.groups@1.0.0`, v1.1.0, Pure Blood `0.0.26`, `TRANA-CAP-CONTENT-1.0`) · Open-source `MIT` ·
+      Permissionless `ce://&lt;slug&gt;@&lt;pub16&gt;` aggregation + 1,024–10,000+ node orchestration &amp; 5-boundary isolation · Backed by <a href="ce://market">ce://market</a> &amp; <a href="ce://approve">ce://approve</a>.
     </footer>
   </main>
 

@@ -2,7 +2,7 @@
   "cell": "cell:ce.groups@1.0.0",
   "id": "ce.groups",
   "name": "groups",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "protocol": "TRANA-CAP-CONTENT-1.0",
   "standard": "CE-GROUPS-AGGREGATOR-1.0",
   "ce_uri": "ce://groups",
@@ -13,7 +13,9 @@
     "trana.content:read",
     "net.scale:app:groups",
     "ce.groups:compose",
-    "ce.groups:apply"
+    "ce.groups:apply",
+    "ce.groups:orchestrate",
+    "ce.groups:isolate"
   ],
   "passkey_locks": [
     "Pay",
