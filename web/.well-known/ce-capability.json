@@ -1,0 +1,23 @@
+{
+  "schema": "ce.capability.manifest@1",
+  "protocol": "TRANA-CAP-CONTENT-1.0",
+  "cell": "cell:ce.groups@1.0.0",
+  "kind": "trana.content.provider@1",
+  "provider_id": "cap:groups",
+  "ce_uri": "ce://groups",
+  "market_backend_uri": "ce://market",
+  "title": "CE-Net GROUPS — Distributed Capability Aggregator & Multi-Host Network Composer",
+  "description": "Kubernetes on Steroids for CE-Net: compose 1..1000+ independent capabilities hosted anywhere into 1-click installable networks with recursive Group-of-Groups DAGs, least-privilege attenuated Ed25519 edges, deterministic BLAKE3 rollback plans, and hardware passkey locks at ce://approve.",
+  "owner": "org:ce-net",
+  "status": "live",
+  "version": "1.0.0",
+  "engine": "pure-blood-0.0.26",
+  "standard": "CE-GROUPS-AGGREGATOR-1.0",
+  "license": "MIT OR Apache-2.0",
+  "catalog_path": "/api/trana/catalog",
+  "embed_supported": true,
+  "languages": ["en"],
+  "required_cap": "net.scale:app:groups",
+  "passkey_locks": ["Pay", "SignLegal", "PermanentDelete", "ExternalSend"],
+  "vault": "ce://approve"
+}

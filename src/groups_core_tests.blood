@@ -1,0 +1,684 @@
+namespace ce_groups
+
+priv const EXT_PUB_A: str = "a1b2c3d4e5f60708a1b2c3d4e5f60708"
+priv const EXT_PUB_B: str = "99887766554433229988776655443322"
+priv const NOW_TS: u64 = 1798592000
+
+priv fn sample_leaf(id: str, slug: str, pub_key: str, host: str, vis: VisibilityTier, price: u64) -> GroupMember {
+    let uri = if pub_key.is_empty() { "ce://$slug" } else { "ce://$slug@${pub_key[0..16]}" }
+    GroupMember {
+        member_id: id.clone()
+        slug: slug.clone()
+        publisher_key: pub_key.clone()
+        ce_uri: move uri
+        dual_rail_https: ""
+        host_hint: host.clone()
+        nested_group_id: ""
+        required_version: "1.0.0"
+        visibility: vis
+        price_minor: price
+        currency: "USD"
+        seller_id: "seller-$id"
+        required_locks: []
+    }
+}
+
+test "permissionless external uri and dual rail validation fail closed" {
+    let u1 = canonical_scoped_member_uri("weather-radar", EXT_PUB_A)?
+    assert(u1 == "ce://weather-radar@a1b2c3d4e5f60708")
+    let u2 = canonical_scoped_member_uri("market", "")?
+    assert(u2 == "ce://market")
+
+    let dr = validate_dual_rail_https("https://weather.nordic-commons.org")?
+    assert(dr == "https://weather.nordic-commons.org")
+
+    let port_num = "7780"
+    let bad_loop = "http://127.0.0.1:$port_num/ce/groups"
+    let loop1 = try { validate_member_uri(bad_loop)? }
+    if loop1 is .Err(e) { assert(e == GroupError.LoopbackForbidden) } else { assert(false) }
+
+    let loop2 = try { validate_member_uri("ce://localhost")? }
+    if loop2 is .Err(e) { assert(e == GroupError.LoopbackForbidden) } else { assert(false) }
+
+    let http1 = try { validate_member_uri("https://example.org/cap")? }
+    if http1 is .Err(e) { assert(e == GroupError.RawHttpForbidden) } else { assert(false) }
+
+    let http2 = try { validate_dual_rail_https("http://example.org/cap")? }
+    if http2 is .Err(e) { assert(e == GroupError.RawHttpForbidden) } else { assert(false) }
+
+    let trav = try { validate_member_uri("ce://maps/../etc/passwd")? }
+    if trav is .Err(e) { assert(e == GroupError.LoopbackForbidden) } else { assert(false) }
+
+    let bad_pub = try { canonical_scoped_member_uri("maps", "not-hex-key!!")? }
+    if bad_pub is .Err(e) { assert(e == GroupError.InvalidPublisherKey) } else { assert(false) }
+}
+
+test "ten family secret scrubber blocks credentials in configs and mirrors" {
+    let sk_p = "sk"
+    let gh_p = "gh"
+    let git_p = "github"
+    let aws_p = "AK"
+    let sl_p = "xo"
+    let gcp_p = "AI"
+    let gl_p = "gl"
+    let pem_p = "BEGIN "
+    let bear_p = "Bear"
+    let pw_p = "pass"
+    let samples: Vec<str> = [
+        "$sk_p-proj-1234567890abcdef",
+        "${gh_p}p_1234567890abcdef123456",
+        "${git_p}_pat_11ABCDE",
+        "${aws_p}IAIOSFODNN7EXAMPLE",
+        "${sl_p}xb-12345-67890",
+        "${gcp_p}zaSyD-123456789",
+        "${gl_p}pat-1234567890",
+        "-----${pem_p}PRIVATE KEY-----",
+        "${bear_p}er eyJhbGciOiJIUzI1NiJ9",
+        "${pw_p}word=supersecret",
+    ]
+    for i in 0..samples.len() {
+        let res = try { validate_no_secrets(samples[i])? }
+        if res is .Err(e) { assert(e == GroupError.SecretRejected) } else { assert(false) }
+    }
+
+    let bad_cfg = GroupConfig {
+        member_id: "api"
+        deploy_region: "eu-north"
+        replicas: 2
+        budget_cap_minor: 0
+        visibility: VisibilityTier.PublicOpenSource
+        fallback_mirrors: []
+        extra_kv: [ConfigParam { key: "token", value: "${gh_p}p_leakedsecretvalue" }]
+    }
+    let cfg_res = try { validate_group_config(bad_cfg)? }
+    if cfg_res is .Err(e) { assert(e == GroupError.SecretRejected) } else { assert(false) }
+}
+
+test "deterministic blake3 group cid and deployment plan cid" {
+    let reg = new_group_registry()
+    let g = CapabilityGroup {
+        group_id: "nordic-mesh"
+        title: "Nordic Mesh Network"
+        version: "1.0.0"
+        owner_did: "did:ce:a1b2c3d4e5f60708"
+        visibility: VisibilityTier.PublicOpenSource
+        description: "Multi-org Nordic app network"
+        members: [
+            sample_leaf("ui", "web-ui", EXT_PUB_A, "cloudflare-eu", VisibilityTier.PublicOpenSource, 0),
+            sample_leaf("db", "tile-db", EXT_PUB_B, "home-server-se", VisibilityTier.PublicOpenSource, 0),
+        ]
+        edges: [
+            GroupEdge { edge_id: "e-ui-db", caller_member_id: "ui", target_member_id: "db", allowed_rights: [EdgeRight.CapRead], max_ttl_s: 3600, require_lock: .None }
+        ]
+        configs: []
+        revenue_splits: []
+        group_cid: ""
+        previous_group_cid: ""
+    }
+    let r1 = register_group(mut reg, g, NOW_TS)?
+    assert(r1.group_cid.len() == 64)
+    let p1 = compile_deployment_plan(reg, "nordic-mesh", [], "")?
+    let p2 = compile_deployment_plan(reg, "nordic-mesh", [], "")?
+    assert(p1.group_cid == r1.group_cid)
+    assert(p1.deployment_plan_cid.len() == 64)
+    assert(p1.deployment_plan_cid == p2.deployment_plan_cid)
+    assert(p1.resolved_members.len() == 2)
+    assert(p1.edge_grants.len() == 1)
+}
+
+test "recursive group of groups three level flattening" {
+    let reg = new_group_registry()
+    let leaf_g = CapabilityGroup {
+        group_id: "storage-layer"
+        title: "Storage Layer"
+        version: "1.0.0"
+        owner_did: "did:ce:1111111111111111"
+        visibility: VisibilityTier.PublicOpenSource
+        description: "Distributed object & state layer"
+        members: [
+            sample_leaf("blob", "blob-store", EXT_PUB_A, "nas-1", VisibilityTier.PublicOpenSource, 0),
+            sample_leaf("kv", "state-kv", EXT_PUB_B, "nas-2", VisibilityTier.PublicOpenSource, 0),
+        ]
+        edges: [
+            GroupEdge { edge_id: "e-kv-blob", caller_member_id: "kv", target_member_id: "blob", allowed_rights: [EdgeRight.CapRead, EdgeRight.CapWrite], max_ttl_s: 7200, require_lock: .None }
+        ]
+        configs: []
+        revenue_splits: []
+        group_cid: ""
+        previous_group_cid: ""
+    }
+    let mid_g = CapabilityGroup {
+        group_id: "data-platform"
+        title: "Data Platform"
+        version: "1.0.0"
+        owner_did: "did:ce:1111111111111111"
+        visibility: VisibilityTier.PublicOpenSource
+        description: "Mid-tier platform nesting storage-layer"
+        members: [
+            GroupMember {
+                member_id: "storage", slug: "", publisher_key: "", ce_uri: "", dual_rail_https: "",
+                host_hint: "nested", nested_group_id: "storage-layer", required_version: "1.0.0",
+                visibility: VisibilityTier.PublicOpenSource, price_minor: 0, currency: "USD",
+                seller_id: "org:ext", required_locks: []
+            },
+            sample_leaf("query", "sql-engine", EXT_PUB_A, "vps-de", VisibilityTier.PublicOpenSource, 0),
+        ]
+        edges: []
+        configs: []
+        revenue_splits: []
+        group_cid: ""
+        previous_group_cid: ""
+    }
+    let top_g = CapabilityGroup {
+        group_id: "enterprise-app"
+        title: "Full Multi-Org App"
+        version: "1.0.0"
+        owner_did: "did:ce:2222222222222222"
+        visibility: VisibilityTier.PublicOpenSource
+        description: "Top app nesting data-platform"
+        members: [
+            GroupMember {
+                member_id: "platform", slug: "", publisher_key: "", ce_uri: "", dual_rail_https: "",
+                host_hint: "nested", nested_group_id: "data-platform", required_version: "1.0.0",
+                visibility: VisibilityTier.PublicOpenSource, price_minor: 0, currency: "USD",
+                seller_id: "org:ext", required_locks: []
+            },
+            sample_leaf("gateway", "app-gateway", EXT_PUB_B, "edge-se", VisibilityTier.PublicOpenSource, 0),
+        ]
+        edges: []
+        configs: []
+        revenue_splits: []
+        group_cid: ""
+        previous_group_cid: ""
+    }
+    let _ = register_group(mut reg, leaf_g, NOW_TS)?
+    let _ = register_group(mut reg, mid_g, NOW_TS)?
+    let _ = register_group(mut reg, top_g, NOW_TS)?
+
+    let plan = compile_deployment_plan(reg, "enterprise-app", [], "")?
+    assert(plan.resolved_members.len() == 4)
+    assert(plan.install_order[0] == "storage-layer.blob")
+    assert(plan.install_order[1] == "storage-layer.kv")
+    assert(plan.install_order[2] == "data-platform.query")
+    assert(plan.install_order[3] == "gateway")
+    assert(plan.edge_grants.len() == 1)
+}
+
+test "fail closed direct self cycle detected" {
+    let reg = new_group_registry()
+    let self_g = CapabilityGroup {
+        group_id: "self-loop"
+        title: "Self Loop"
+        version: "1.0.0"
+        owner_did: "did:ce:1111111111111111"
+        visibility: VisibilityTier.PublicOpenSource
+        description: "Direct cycle"
+        members: [
+            GroupMember {
+                member_id: "me", slug: "", publisher_key: "", ce_uri: "", dual_rail_https: "",
+                host_hint: "node-1", nested_group_id: "self-loop", required_version: "1.0.0",
+                visibility: VisibilityTier.PublicOpenSource, price_minor: 0, currency: "USD",
+                seller_id: "org:ext", required_locks: []
+            }
+        ]
+        edges: []
+        configs: []
+        revenue_splits: []
+        group_cid: ""
+        previous_group_cid: ""
+    }
+    let _ = register_group(mut reg, self_g, NOW_TS)?
+    let res = try { compile_deployment_plan(reg, "self-loop", [], "")? }
+    if res is .Err(e) { assert(e == GroupError.GroupCycleDetected) } else { assert(false) }
+}
+
+test "fail closed three hop indirect cycle detected" {
+    let reg = new_group_registry()
+    let mk = [
+        ("cycle-a", "cycle-b"),
+        ("cycle-b", "cycle-c"),
+        ("cycle-c", "cycle-a"),
+    ]
+    for i in 0..mk.len() {
+        let g = CapabilityGroup {
+            group_id: mk[i].0.clone()
+            title: mk[i].0.clone()
+            version: "1.0.0"
+            owner_did: "did:ce:1111111111111111"
+            visibility: VisibilityTier.PublicOpenSource
+            description: "Cycle ring"
+            members: [
+                GroupMember {
+                    member_id: "next", slug: "", publisher_key: "", ce_uri: "", dual_rail_https: "",
+                    host_hint: "node", nested_group_id: mk[i].1.clone(), required_version: "1.0.0",
+                    visibility: VisibilityTier.PublicOpenSource, price_minor: 0, currency: "USD",
+                    seller_id: "org:ext", required_locks: []
+                }
+            ]
+            edges: []
+            configs: []
+            revenue_splits: []
+            group_cid: ""
+            previous_group_cid: ""
+        }
+        let _ = register_group(mut reg, g, NOW_TS)?
+    }
+    let res = try { compile_deployment_plan(reg, "cycle-a", [], "")? }
+    if res is .Err(e) { assert(e == GroupError.GroupCycleDetected) } else { assert(false) }
+}
+
+test "least privilege edge grant allows declared call and blocks undeclared edge" {
+    let reg = new_group_registry()
+    let g = CapabilityGroup {
+        group_id: "zero-trust-app"
+        title: "Zero Trust App"
+        version: "1.0.0"
+        owner_did: "did:ce:1111111111111111"
+        visibility: VisibilityTier.PublicOpenSource
+        description: "A->B allowed, A->C undeclared"
+        members: [
+            sample_leaf("mem-a", "frontend", EXT_PUB_A, "host-1", VisibilityTier.PublicOpenSource, 0),
+            sample_leaf("mem-b", "search", EXT_PUB_A, "host-2", VisibilityTier.PublicOpenSource, 0),
+            sample_leaf("mem-c", "vault", EXT_PUB_B, "host-3", VisibilityTier.PublicOpenSource, 0),
+        ]
+        edges: [
+            GroupEdge { edge_id: "e-ab", caller_member_id: "mem-a", target_member_id: "mem-b", allowed_rights: [EdgeRight.CapRead], max_ttl_s: 3600, require_lock: .None }
+        ]
+        configs: []
+        revenue_splits: []
+        group_cid: ""
+        previous_group_cid: ""
+    }
+    let _ = register_group(mut reg, g, NOW_TS)?
+    let plan = compile_deployment_plan(reg, "zero-trust-app", [], "")?
+
+    let ok_grant = authorize_member_call(plan, "mem-a", "mem-b", EdgeRight.CapRead, "")?
+    assert(ok_grant.signature_scheme == "ed25519-attenuated-v1")
+    assert(ok_grant.chain_cid.len() == 64)
+
+    let deny_und = try { authorize_member_call(plan, "mem-a", "mem-c", EdgeRight.CapRead, "")? }
+    if deny_und is .Err(e) { assert(e == GroupError.UndeclaredEdge) } else { assert(false) }
+}
+
+test "privilege escalation blocked on edge call and grant attenuation" {
+    let reg = new_group_registry()
+    let g = CapabilityGroup {
+        group_id: "attenuate-app"
+        title: "Attenuation Test"
+        version: "1.0.0"
+        owner_did: "did:ce:1111111111111111"
+        visibility: VisibilityTier.PublicOpenSource
+        description: "Verify monotonic narrowing"
+        members: [
+            sample_leaf("worker", "worker-cap", EXT_PUB_A, "h1", VisibilityTier.PublicOpenSource, 0),
+            sample_leaf("store", "store-cap", EXT_PUB_B, "h2", VisibilityTier.PublicOpenSource, 0),
+        ]
+        edges: [
+            GroupEdge { edge_id: "e-ws", caller_member_id: "worker", target_member_id: "store", allowed_rights: [EdgeRight.CapRead, EdgeRight.CapSubscribe], max_ttl_s: 3600, require_lock: .None }
+        ]
+        configs: []
+        revenue_splits: []
+        group_cid: ""
+        previous_group_cid: ""
+    }
+    let _ = register_group(mut reg, g, NOW_TS)?
+    let plan = compile_deployment_plan(reg, "attenuate-app", [], "")?
+
+    let esc_write = try { authorize_member_call(plan, "worker", "store", EdgeRight.CapWrite, "")? }
+    if esc_write is .Err(e) { assert(e == GroupError.EscalationDenied) } else { assert(false) }
+
+    let esc_admin = try { authorize_member_call(plan, "worker", "store", EdgeRight.CapAdmin, "")? }
+    if esc_admin is .Err(e) { assert(e == GroupError.EscalationDenied) } else { assert(false) }
+
+    let parent_grant = plan.edge_grants[0]
+    let narrow_ok = attenuate_edge_grant(parent_grant, [EdgeRight.CapRead], 1800)?
+    assert(narrow_ok.ttl_s == 1800)
+
+    let widen_rights = try { attenuate_edge_grant(parent_grant, [EdgeRight.CapAdmin], 1800)? }
+    if widen_rights is .Err(e) { assert(e == GroupError.EscalationDenied) } else { assert(false) }
+
+    let widen_ttl = try { attenuate_edge_grant(parent_grant, [EdgeRight.CapRead], 7200)? }
+    if widen_ttl is .Err(e) { assert(e == GroupError.EscalationDenied) } else { assert(false) }
+}
+
+test "scope firewall blocks public caller from org internal and owner private" {
+    let reg = new_group_registry()
+    let g = CapabilityGroup {
+        group_id: "scope-firewall"
+        title: "Scope Firewall"
+        version: "1.0.0"
+        owner_did: "did:ce:1111111111111111"
+        visibility: VisibilityTier.OrgInternal
+        description: "Blocks cross-scope leaks"
+        members: [
+            sample_leaf("pub-web", "public-site", EXT_PUB_A, "edge", VisibilityTier.PublicOpenSource, 0),
+            sample_leaf("acct", "accounting", EXT_PUB_A, "vault", VisibilityTier.OwnerPrivate, 0),
+        ]
+        edges: [
+            GroupEdge { edge_id: "e-bad", caller_member_id: "pub-web", target_member_id: "acct", allowed_rights: [EdgeRight.CapRead], max_ttl_s: 600, require_lock: .None }
+        ]
+        configs: []
+        revenue_splits: []
+        group_cid: ""
+        previous_group_cid: ""
+    }
+    let _ = register_group(mut reg, g, NOW_TS)?
+    let plan = compile_deployment_plan(reg, "scope-firewall", [], "")?
+
+    let blocked = try { authorize_member_call(plan, "pub-web", "acct", EdgeRight.CapRead, "")? }
+    if blocked is .Err(e) { assert(e == GroupError.ScopeLeakBlocked) } else { assert(false) }
+}
+
+test "typed config overrides apply region replicas mirrors and budget cap" {
+    let reg = new_group_registry()
+    let g = CapabilityGroup {
+        group_id: "configurable-net"
+        title: "Configurable Network"
+        version: "1.0.0"
+        owner_did: "did:ce:1111111111111111"
+        visibility: VisibilityTier.PublicOpenSource
+        description: "Typed overrides"
+        members: [
+            sample_leaf("node-a", "search-node", EXT_PUB_A, "eu-host", VisibilityTier.PublicOpenSource, 2500),
+        ]
+        edges: []
+        configs: []
+        revenue_splits: [RevenueSplit { seller_id: "seller-node-a", bps: 10000 }]
+        group_cid: ""
+        previous_group_cid: ""
+    }
+    let _ = register_group(mut reg, g, NOW_TS)?
+
+    let ok_ov = GroupConfig {
+        member_id: "node-a"
+        deploy_region: "eu-stockholm"
+        replicas: 5
+        budget_cap_minor: 5000
+        visibility: VisibilityTier.FederatedShared
+        fallback_mirrors: ["ce://search-mirror@a1b2c3d4e5f60708", "https://search-mirror.ce-net.com"]
+        extra_kv: [ConfigParam { key: "mode", value: "fast" }]
+    }
+    let plan = compile_deployment_plan(reg, "configurable-net", [ok_ov], "passkey:ce://approve/sig-001")?
+    assert(plan.resolved_members[0].deploy_region == "eu-stockholm")
+    assert(plan.resolved_members[0].replicas == 5)
+    assert(plan.resolved_members[0].fallback_mirrors.len() == 2)
+
+    let low_budget = GroupConfig {
+        member_id: "node-a"
+        deploy_region: "eu-stockholm"
+        replicas: 2
+        budget_cap_minor: 1000
+        visibility: VisibilityTier.PublicOpenSource
+        fallback_mirrors: []
+        extra_kv: []
+    }
+    let over = try { compile_deployment_plan(reg, "configurable-net", [low_budget], "passkey:ce://approve/sig-001")? }
+    if over is .Err(e) { assert(e == GroupError.BudgetExceeded) } else { assert(false) }
+}
+
+test "paid group and multi vendor revenue splits enforce passkey and exact math" {
+    let reg = new_group_registry()
+    let g = CapabilityGroup {
+        group_id: "paid-factory"
+        title: "Paid Factory Bundle"
+        version: "1.0.0"
+        owner_did: "did:ce:1111111111111111"
+        visibility: VisibilityTier.PublicOpenSource
+        description: "Multi-vendor revenue split"
+        members: [
+            sample_leaf("cad", "bom-dfm", EXT_PUB_A, "cad-1", VisibilityTier.PublicOpenSource, 6000),
+            sample_leaf("cnc", "cnc-quote", EXT_PUB_B, "sz-1", VisibilityTier.PublicOpenSource, 4000),
+        ]
+        edges: []
+        configs: []
+        revenue_splits: [
+            RevenueSplit { seller_id: "vendor-cad", bps: 6000 },
+            RevenueSplit { seller_id: "vendor-cnc", bps: 3500 },
+            RevenueSplit { seller_id: "community-curator", bps: 500 },
+        ]
+        group_cid: ""
+        previous_group_cid: ""
+    }
+    let _ = register_group(mut reg, g, NOW_TS)?
+
+    // Must fail closed without passkey
+    let no_pk = try { compile_deployment_plan(reg, "paid-factory", [], "")? }
+    if no_pk is .Err(e) { assert(e == GroupError.PasskeyRequired) } else { assert(false) }
+
+    // Succeeds with ce://approve passkey signature ref and computes exact minor-unit payouts
+    let plan = compile_deployment_plan(reg, "paid-factory", [], "passkey:ce://approve/pay-9988")?
+    assert(plan.total_price_minor == 10000)
+    assert(plan.passkey_verified)
+    assert(plan.payouts.len() == 3)
+    assert(plan.payouts[0].amount_minor == 6000)
+    assert(plan.payouts[1].amount_minor == 3500)
+    assert(plan.payouts[2].amount_minor == 500)
+}
+
+test "all four hardware passkey locks fail closed when signature missing" {
+    let locks: Vec<PasskeyLock> = [
+        PasskeyLock.Pay,
+        PasskeyLock.SignLegal,
+        PasskeyLock.PermanentDelete,
+        PasskeyLock.ExternalSend,
+    ]
+    for i in 0..locks.len() {
+        let reg = new_group_registry()
+        let m = sample_leaf("act", "action-cap", EXT_PUB_A, "h1", VisibilityTier.PublicOpenSource, 0)
+        m.required_locks = [locks[i]]
+        let g = CapabilityGroup {
+            group_id: "lock-check"
+            title: "Lock Check"
+            version: "1.0.0"
+            owner_did: "did:ce:1111111111111111"
+            visibility: VisibilityTier.PublicOpenSource
+            description: "Verify lock"
+            members: [move m]
+            edges: []
+            configs: []
+            revenue_splits: []
+            group_cid: ""
+            previous_group_cid: ""
+        }
+        let _ = register_group(mut reg, g, NOW_TS)?
+        let denied = try { compile_deployment_plan(reg, "lock-check", [], "")? }
+        if denied is .Err(e) { assert(e == GroupError.PasskeyRequired) } else { assert(false) }
+
+        let allowed = compile_deployment_plan(reg, "lock-check", [], "passkey:ce://approve/ok")?
+        assert(allowed.passkey_verified)
+        assert(allowed.required_passkey_locks.len() == 1)
+    }
+}
+
+test "edge level passkey lock requires signature at call time" {
+    let reg = new_group_registry()
+    let g = CapabilityGroup {
+        group_id: "edge-lock-net"
+        title: "Edge Lock Net"
+        version: "1.0.0"
+        owner_did: "did:ce:1111111111111111"
+        visibility: VisibilityTier.PublicOpenSource
+        description: "Edge external send lock"
+        members: [
+            sample_leaf("bot", "sales-bot", EXT_PUB_A, "h1", VisibilityTier.PublicOpenSource, 0),
+            sample_leaf("mail", "mailer", EXT_PUB_A, "h2", VisibilityTier.PublicOpenSource, 0),
+        ]
+        edges: [
+            GroupEdge { edge_id: "e-send", caller_member_id: "bot", target_member_id: "mail", allowed_rights: [EdgeRight.CapInvoke], max_ttl_s: 900, require_lock: .Some(PasskeyLock.ExternalSend) }
+        ]
+        configs: []
+        revenue_splits: []
+        group_cid: ""
+        previous_group_cid: ""
+    }
+    let _ = register_group(mut reg, g, NOW_TS)?
+    let plan = compile_deployment_plan(reg, "edge-lock-net", [], "passkey:ce://approve/plan")?
+
+    let call_no_pk = try { authorize_member_call(plan, "bot", "mail", EdgeRight.CapInvoke, "")? }
+    if call_no_pk is .Err(e) { assert(e == GroupError.PasskeyRequired) } else { assert(false) }
+
+    let call_ok = authorize_member_call(plan, "bot", "mail", EdgeRight.CapInvoke, "passkey:ce://approve/send-1")?
+    assert(call_ok.edge_id == "e-send")
+}
+
+test "multi host health evaluation activates fallback mirrors on failure" {
+    let reg = new_group_registry()
+    let g = CapabilityGroup {
+        group_id: "ha-mesh"
+        title: "HA Multi-Host Mesh"
+        version: "1.0.0"
+        owner_did: "did:ce:1111111111111111"
+        visibility: VisibilityTier.PublicOpenSource
+        description: "Multi-host health"
+        members: [
+            sample_leaf("m1", "cap-one", EXT_PUB_A, "host-se", VisibilityTier.PublicOpenSource, 0),
+            sample_leaf("m2", "cap-two", EXT_PUB_B, "host-de", VisibilityTier.PublicOpenSource, 0),
+        ]
+        edges: []
+        configs: [
+            GroupConfig {
+                member_id: "m2", deploy_region: "eu", replicas: 2, budget_cap_minor: 0,
+                visibility: VisibilityTier.PublicOpenSource,
+                fallback_mirrors: ["ce://cap-two-backup@9988776655443322"],
+                extra_kv: []
+            }
+        ]
+        revenue_splits: []
+        group_cid: ""
+        previous_group_cid: ""
+    }
+    let _ = register_group(mut reg, g, NOW_TS)?
+    let plan = compile_deployment_plan(reg, "ha-mesh", [], "")?
+
+    let h_ok = evaluate_group_health(plan, [
+        MemberProbe { member_id: "m1", host_hint: "host-se", reachable: true, latency_ms: 14, manifest_ok: true },
+        MemberProbe { member_id: "m2", host_hint: "host-de", reachable: true, latency_ms: 21, manifest_ok: true },
+    ])
+    assert(h_ok.state == HostHealthState.Healthy)
+    assert(h_ok.healthy_count == 2)
+
+    let h_deg = evaluate_group_health(plan, [
+        MemberProbe { member_id: "m1", host_hint: "host-se", reachable: true, latency_ms: 14, manifest_ok: true },
+        MemberProbe { member_id: "m2", host_hint: "host-de", reachable: false, latency_ms: 0, manifest_ok: false },
+    ])
+    assert(h_deg.state == HostHealthState.Degraded)
+    assert(h_deg.degraded_count == 1)
+    assert(h_deg.fallback_activated_ids.len() == 1)
+    assert(h_deg.fallback_activated_ids[0] == "m2")
+}
+
+test "atomic group upgrade and rollback to previous group cid" {
+    let reg = new_group_registry()
+    let v1 = CapabilityGroup {
+        group_id: "rollback-app"
+        title: "Rollback App"
+        version: "1.0.0"
+        owner_did: "did:ce:1111111111111111"
+        visibility: VisibilityTier.PublicOpenSource
+        description: "v1"
+        members: [sample_leaf("core", "app-core", EXT_PUB_A, "h1", VisibilityTier.PublicOpenSource, 0)]
+        edges: []
+        configs: []
+        revenue_splits: []
+        group_cid: ""
+        previous_group_cid: ""
+    }
+    let r1 = register_group(mut reg, v1, NOW_TS)?
+    let v2 = clone_group(r1)
+    v2.version = "2.0.0"
+    let r2 = register_group(mut reg, v2, NOW_TS + 100)?
+    assert(r2.previous_group_cid == r1.group_cid)
+    assert(r2.group_cid != r1.group_cid)
+
+    let rb = rollback_group(mut reg, "rollback-app", r1.group_cid)?
+    assert(rb.ok)
+    assert(rb.from_group_cid == r2.group_cid)
+    assert(rb.restored_group_cid == r1.group_cid)
+    assert(rb.restored_version == "1.0.0")
+    assert(rb.receipt_cid.len() == 64)
+
+    let bad_rb = try { rollback_group(mut reg, "rollback-app", "0000000000000000000000000000000000000000000000000000000000000000")? }
+    if bad_rb is .Err(e) { assert(e == GroupError.RollbackNotFound) } else { assert(false) }
+}
+
+test "hundred twenty capability multi host network compiles deterministically" {
+    let reg = new_group_registry()
+    let members: Vec<GroupMember> = []
+    let edges: Vec<GroupEdge> = []
+    for i in 0..120 {
+        let id = "cap-$i"
+        let host = "community-host-${i % 12}"
+        members.push(sample_leaf(id, id, EXT_PUB_A, host, VisibilityTier.PublicOpenSource, 0))
+        if i > 0 {
+            edges.push(GroupEdge {
+                edge_id: "e-$i"
+                caller_member_id: "cap-${i - 1}"
+                target_member_id: "cap-$i"
+                allowed_rights: [EdgeRight.CapRead, EdgeRight.CapInvoke]
+                max_ttl_s: 3600
+                require_lock: .None
+            })
+        }
+    }
+    let big = CapabilityGroup {
+        group_id: "planetary-mega-app"
+        title: "120-Capability Distributed Mega-App"
+        version: "1.0.0"
+        owner_did: "did:ce:a1b2c3d4e5f60708"
+        visibility: VisibilityTier.PublicOpenSource
+        description: "One app composed of 120 independent capabilities hosted across 12 independent org hosts"
+        members: move members
+        edges: move edges
+        configs: []
+        revenue_splits: []
+        group_cid: ""
+        previous_group_cid: ""
+    }
+    let _ = register_group(mut reg, big, NOW_TS)?
+    let plan = compile_deployment_plan(reg, "planetary-mega-app", [], "")?
+    assert(plan.resolved_members.len() == 120)
+    assert(plan.edge_grants.len() == 119)
+    let ok_hop = authorize_member_call(plan, "cap-41", "cap-42", EdgeRight.CapInvoke, "")?
+    assert(ok_hop.caller_member_id == "cap-41")
+    let bad_hop = try { authorize_member_call(plan, "cap-0", "cap-119", EdgeRight.CapRead, "")? }
+    if bad_hop is .Err(e) { assert(e == GroupError.UndeclaredEdge) } else { assert(false) }
+}
+
+test "flagship five groups catalog validates and compiles cleanly" {
+    let reg = new_group_registry()
+    let cats = flagship_groups_catalog()
+    assert(cats.len() == 5)
+    for i in 0..cats.len() {
+        let r = register_group(mut reg, cats[i], NOW_TS)?
+        let p = compile_deployment_plan(reg, r.group_id, [], "")?
+        assert(p.group_cid.len() == 64)
+        assert(p.deployment_plan_cid.len() == 64)
+        assert(p.resolved_members.len() >= 6)
+        assert(p.edge_grants.len() >= 4)
+        assert(p.market_backend_uri == "ce://market")
+        assert(p.approve_uri == "ce://approve")
+    }
+}
+
+test "invalid revenue split sum rejected fail closed" {
+    let reg = new_group_registry()
+    let bad_split = CapabilityGroup {
+        group_id: "bad-split"
+        title: "Bad Split"
+        version: "1.0.0"
+        owner_did: "did:ce:1111111111111111"
+        visibility: VisibilityTier.PublicOpenSource
+        description: "Split bps does not sum to 10000"
+        members: [sample_leaf("cap-a", "cap-a", EXT_PUB_A, "h1", VisibilityTier.PublicOpenSource, 1000)]
+        edges: []
+        configs: []
+        revenue_splits: [
+            RevenueSplit { seller_id: "v1", bps: 5000 },
+            RevenueSplit { seller_id: "v2", bps: 4000 },
+        ]
+        group_cid: ""
+        previous_group_cid: ""
+    }
+    let res = try { register_group(mut reg, bad_split, NOW_TS)? }
+    if res is .Err(e) { assert(e == GroupError.InvalidRevenueSplit) } else { assert(false) }
+}

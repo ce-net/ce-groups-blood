@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CE-Net GROUPS — Distributed Capability Aggregator &amp; Network Composer</title>
+  <meta name="description" content="Kubernetes on Steroids for CE-Net: compose 1..1000+ independent capabilities hosted anywhere into 1-click installable networks with least-privilege Ed25519 grants, deterministic BLAKE3 rollback plans, and hardware passkey locks at ce://approve.">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <filter id="stamp-ink-1" x="-12%" y="-25%" width="124%" height="150%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency="0.055 0.085" numOctaves="2" seed="7" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="3.2" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <filter id="stamp-ink-2" x="-12%" y="-25%" width="124%" height="150%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency="0.055 0.085" numOctaves="2" seed="19" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="3.2" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <filter id="stamp-ink-3" x="-12%" y="-25%" width="124%" height="150%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency="0.055 0.085" numOctaves="2" seed="31" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="3.2" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+  </svg>
+
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand-chip" href="#top">
+        <span class="brand-mark">CE</span>
+        <span>CE-NET GROUPS</span>
+        <span class="uri-pill">ce://groups</span>
+      </a>
+      <nav class="topbar-controls" aria-label="Canonical CE-Net Controls">
+        <a class="btn btn--amber" href="ce://market">Open ce://market</a>
+        <a class="btn btn--jade" href="ce://trana">Open ce://trana</a>
+        <a class="btn btn--crimson" href="ce://approve">Passkey Vault (ce://approve)</a>
+        <a class="btn" href="https://apps.ce-net.com/approve" rel="noopener">Mobile Fallback</a>
+        <button class="btn" type="button" id="btn-refresh">Refresh Catalog</button>
+        <button class="btn" type="button" id="btn-export">Export Group JSON</button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top" class="wrap">
+    <section class="hero">
+      <div class="telemetry-row">
+        <span>CELL: cell:ce.groups@1.0.0</span>
+        <span>ENGINE: PURE BLOOD 0.0.26</span>
+        <span>STANDARD: CE-GROUPS-AGGREGATOR-1.0</span>
+        <span>MARKET BACKEND: ce://market</span>
+        <span>PASSKEY LOCKS: Pay · SignLegal · PermanentDelete · ExternalSend</span>
+      </div>
+      <h1>
+        <mark class="stamp-mark">GROUPS</mark> — One App Composed of
+        <mark class="stamp-mark stamp-mark--jade stamp-mark--s2">Hundreds of Capabilities</mark>
+        Hosted <mark class="stamp-mark stamp-mark--crimson stamp-mark--s3">Anywhere on Earth</mark>.
+      </h1>
+      <p class="hero-sub">
+        Kubernetes on steroids without cluster-admin blast radius. Compose <code>1..1000+</code> independent
+        <code>ce://&lt;slug&gt;@&lt;pub16&gt;</code> capabilities across any cloud, Tailscale, Cloudflare, or home server into a
+        single configurable, recursively nestable <code>CapabilityGroup</code> with least-privilege Ed25519 edge grants,
+        deterministic BLAKE3 rollback plans, and 1-click install directly from <code>ce://market</code>.
+      </p>
+      <div class="kpi-strip">
+        <div class="kpi">
+          <div class="kpi-label">Flagship Install-At-Once Groups</div>
+          <div class="kpi-val kpi-val--amber" id="kpi-groups">5</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Active Group Capabilities</div>
+          <div class="kpi-val kpi-val--jade" id="kpi-members">8</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Attenuated Ed25519 Edges</div>
+          <div class="kpi-val" id="kpi-edges">5</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Zero-Centralization Auth</div>
+          <div class="kpi-val kpi-val--jade">Permissionless</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Hardware Passkey Gate</div>
+          <div class="kpi-val">ce://approve</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="flagship-heading">
+      <div class="section-head">
+        <h2 id="flagship-heading">Flagship Install-At-Once GROUPS on <code>ce://market</code></h2>
+        <span class="section-note">Select any network below to inspect its multi-host topology, edit config overrides, and install in 1 command.</span>
+      </div>
+      <div class="group-grid" id="group-grid"></div>
+    </section>
+
+    <section class="section" aria-labelledby="workbench-heading">
+      <div class="section-head">
+        <h2 id="workbench-heading">Multi-Host Capability Topology &amp; Configure / 1-Click Install Drawer</h2>
+        <span class="section-note" id="active-group-meta">Active: group-new-internet-os</span>
+      </div>
+      <div class="workbench">
+        <div class="panel-box">
+          <h3>Live Multi-Host Capability Topology Graph</h3>
+          <svg id="topo-svg" class="topo-svg" viewBox="0 0 740 420" role="img" aria-label="Multi-host capability topology graph"></svg>
+          <div class="inspector-bar" id="topo-inspector">
+            Click any capability node or directed Ed25519 edge above to inspect its host, visibility tier, and least-privilege rights. Undeclared edges fail closed with EscalationDenied / UndeclaredEdge.
+          </div>
+          <div style="margin-top:0.9rem;">
+            <h3>Synthesized Attenuated Ed25519 Edge Grants</h3>
+            <div class="edge-list" id="edge-list"></div>
+          </div>
+        </div>
+
+        <div class="panel-box">
+          <h3>Configure &amp; 1-Click Install Group Drawer</h3>
+
+          <div class="drawer-block">
+            <label class="drawer-label" for="cfg-editor">Typed GroupConfig Overrides JSON (10-family secret &amp; loopback scrubbed)</label>
+            <textarea id="cfg-editor" class="code-edit" spellcheck="false"></textarea>
+            <div style="display:flex;flex-wrap:wrap;gap:0.45rem;margin-top:0.5rem;">
+              <button class="btn btn--amber" type="button" id="btn-validate-cfg">Validate &amp; Compile Plan</button>
+              <button class="btn btn--crimson" type="button" id="btn-sim-paid">Simulate Paid Split (Passkey Gate)</button>
+              <button class="btn" type="button" id="btn-sim-secret">Test Secret Scrubber</button>
+            </div>
+            <div class="status-banner status-banner--ok" id="cfg-status">
+              Fail-closed Pure Blood rules ready: 0 secrets, 0 loopback leaks, 0 cycles, least-privilege edges verified.
+            </div>
+          </div>
+
+          <div class="drawer-block">
+            <span class="drawer-label">1-Command Local Aggregator Install (ce-group-apply)</span>
+            <pre class="code-box" id="cmd-apply"></pre>
+            <button class="btn" type="button" data-copy="cmd-apply" style="margin-top:0.4rem;">Copy ce-group-apply Command</button>
+          </div>
+
+          <div class="drawer-block">
+            <span class="drawer-label">1-Command ce://market Bundle Install</span>
+            <pre class="code-box" id="cmd-market"></pre>
+            <button class="btn" type="button" data-copy="cmd-market" style="margin-top:0.4rem;">Copy ce-market-cli Command</button>
+          </div>
+
+          <div class="drawer-block">
+            <span class="drawer-label">1-Agent-Conversation Prompt (Any AI Agent / Bot)</span>
+            <pre class="code-box" id="cmd-prompt"></pre>
+            <button class="btn btn--jade" type="button" data-copy="cmd-prompt" style="margin-top:0.4rem;">Copy 1-Agent Prompt</button>
+          </div>
+
+          <div class="drawer-block">
+            <span class="drawer-label">Hardware Passkey Gate (Paid Groups &amp; Multi-Vendor Revenue Splits)</span>
+            <div class="status-banner status-banner--warn" id="passkey-box">
+              Free PublicOpenSource group: installs immediately. Paid multi-vendor groups and revenue splits automatically require hardware passkey approval at <a href="ce://approve">ce://approve</a> (mobile fallback: <a href="https://apps.ce-net.com/approve" rel="noopener">apps.ce-net.com/approve</a>).
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      CE-Net GROUPS (`cell:ce.groups@1.0.0`, Pure Blood `0.0.26`, `TRANA-CAP-CONTENT-1.0`) · Open-source `MIT OR Apache-2.0` ·
+      Permissionless `ce://&lt;slug&gt;@&lt;pub16&gt;` aggregation across any host on earth · Backed by <a href="ce://market">ce://market</a> &amp; <a href="ce://approve">ce://approve</a>.
+    </footer>
+  </main>
+
+  <script src="./app.js"></script>
+</body>
+</html>

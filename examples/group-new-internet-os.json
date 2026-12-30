@@ -1,0 +1,28 @@
+{
+  "group_id": "group-new-internet-os",
+  "title": "Full Agentic-Native Internet Starter Network",
+  "version": "1.0.0",
+  "owner_did": "did:ce:ce00000000000001",
+  "visibility": "PublicOpenSource",
+  "description": "Complete install-at-once CE-Net starter network wiring ce://market, ce://trana, ce://trust, ce://agent-mesh, ce://federate, ce://merge, ce://mobile-browser, and ce://onboard across multi-host nodes.",
+  "members": [
+    { "member_id": "market", "slug": "market", "ce_uri": "ce://market", "dual_rail_https": "https://market.ce-net.com", "host_hint": "cloud-eu-nordic", "required_version": "2.0.0", "visibility": "PublicOpenSource", "price_minor": 0, "currency": "USD", "seller_id": "org:ce-net" },
+    { "member_id": "trana", "slug": "trana", "ce_uri": "ce://trana", "dual_rail_https": "https://app.trana.app", "host_hint": "home-hub-mesh", "required_version": "1.0.0", "visibility": "PublicOpenSource", "price_minor": 0, "currency": "USD", "seller_id": "org:ce-net" },
+    { "member_id": "trust", "slug": "trust", "ce_uri": "ce://trust", "dual_rail_https": "", "host_hint": "worker-edge-1", "required_version": "1.0.0", "visibility": "PublicOpenSource", "price_minor": 0, "currency": "USD", "seller_id": "org:ce-net" },
+    { "member_id": "agent-mesh", "slug": "agent-mesh", "ce_uri": "ce://agent-mesh", "dual_rail_https": "", "host_hint": "worker-edge-1", "required_version": "1.0.0", "visibility": "PublicOpenSource", "price_minor": 0, "currency": "USD", "seller_id": "org:ce-net" },
+    { "member_id": "federate", "slug": "federate", "ce_uri": "ce://federate", "dual_rail_https": "", "host_hint": "community-seed-eu", "required_version": "1.0.0", "visibility": "PublicOpenSource", "price_minor": 0, "currency": "USD", "seller_id": "org:ce-net" },
+    { "member_id": "merge", "slug": "merge", "ce_uri": "ce://merge", "dual_rail_https": "", "host_hint": "community-seed-eu", "required_version": "1.0.0", "visibility": "PublicOpenSource", "price_minor": 0, "currency": "USD", "seller_id": "org:ce-net" },
+    { "member_id": "mobile-browser", "slug": "mobile-browser", "ce_uri": "ce://mobile-browser", "dual_rail_https": "", "host_hint": "device-edge", "required_version": "1.0.0", "visibility": "PublicOpenSource", "price_minor": 0, "currency": "USD", "seller_id": "org:ce-net" },
+    { "member_id": "onboard", "slug": "onboard", "ce_uri": "ce://onboard", "dual_rail_https": "", "host_hint": "cloud-eu-nordic", "required_version": "1.0.0", "visibility": "PublicOpenSource", "price_minor": 0, "currency": "USD", "seller_id": "org:ce-net" }
+  ],
+  "edges": [
+    { "edge_id": "e-onboard-market", "caller_member_id": "onboard", "target_member_id": "market", "allowed_rights": ["CapRead", "CapInvoke"], "max_ttl_s": 86400 },
+    { "edge_id": "e-trana-trust", "caller_member_id": "trana", "target_member_id": "trust", "allowed_rights": ["CapRead"], "max_ttl_s": 86400 },
+    { "edge_id": "e-market-trust", "caller_member_id": "market", "target_member_id": "trust", "allowed_rights": ["CapRead", "CapInvoke"], "max_ttl_s": 86400 },
+    { "edge_id": "e-federate-merge", "caller_member_id": "federate", "target_member_id": "merge", "allowed_rights": ["CapRead", "CapInvoke"], "max_ttl_s": 86400 },
+    { "edge_id": "e-mobile-agent-mesh", "caller_member_id": "mobile-browser", "target_member_id": "agent-mesh", "allowed_rights": ["CapRead", "CapSubscribe"], "max_ttl_s": 86400 }
+  ],
+  "configs": [
+    { "member_id": "*", "deploy_region": "eu-north", "replicas": 2, "budget_cap_minor": 0, "visibility": "PublicOpenSource", "fallback_mirrors": ["https://market.ce-net.com"], "extra_kv": [] }
+  ]
+}

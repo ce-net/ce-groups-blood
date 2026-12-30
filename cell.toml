@@ -1,0 +1,21 @@
+[cell]
+id = "cell:ce.groups@1.0.0"
+name = "ce-groups-blood"
+version = "1.0.0"
+license = "MIT OR Apache-2.0"
+engine = "pure-blood-0.0.26"
+protocol = "TRANA-CAP-CONTENT-1.0"
+group_standard = "CE-GROUPS-AGGREGATOR-1.0"
+uris = ["ce://groups"]
+market_backend_uri = "ce://market"
+scope = "CE-SCOPE-20"
+required_caps = ["net.scale:app:groups", "trana.content:read"]
+passkey_locks = ["Pay", "SignLegal", "PermanentDelete", "ExternalSend"]
+approve_uri = "ce://approve"
+
+[limits]
+max_group_depth = 16
+max_flattened_members = 1024
+max_slug_len = 48
+max_replicas = 1000
+loopback_forbidden = true

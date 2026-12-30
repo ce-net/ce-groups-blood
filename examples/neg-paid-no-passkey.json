@@ -1,0 +1,19 @@
+{
+  "group_id": "paid-factory-pack",
+  "title": "Paid Multi-Vendor Hardware Pack",
+  "version": "1.0.0",
+  "owner_did": "did:ce:2222222222222222",
+  "visibility": "PublicOpenSource",
+  "description": "Paid multi-vendor group requiring ce://approve Pay passkey signature",
+  "members": [
+    { "member_id": "cad", "slug": "bom-dfm", "ce_uri": "ce://bom-dfm@a1b2c3d4e5f60708", "host_hint": "eu-cad-1", "visibility": "PublicOpenSource", "price_minor": 6000, "currency": "USD", "seller_id": "vendor-cad", "required_locks": ["Pay"] },
+    { "member_id": "cnc", "slug": "suppliers", "ce_uri": "ce://suppliers@9988776655443322", "host_hint": "sz-factory-1", "visibility": "PublicOpenSource", "price_minor": 4000, "currency": "USD", "seller_id": "vendor-cnc", "required_locks": ["Pay"] }
+  ],
+  "edges": [
+    { "edge_id": "e-cad-cnc", "caller_member_id": "cad", "target_member_id": "cnc", "allowed_rights": ["CapRead", "CapInvoke"], "max_ttl_s": 3600 }
+  ],
+  "revenue_splits": [
+    { "seller_id": "vendor-cad", "bps": 6000 },
+    { "seller_id": "vendor-cnc", "bps": 4000 }
+  ]
+}

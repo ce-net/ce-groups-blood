@@ -1,0 +1,11 @@
+.blood-db/
+.blood-cache/
+target/
+dist/
+*.tmp
+*.bak
+.DS_Store
+__pycache__/
+*.pyc
+.env
+.env.*

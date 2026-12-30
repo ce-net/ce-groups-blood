@@ -1,0 +1,215 @@
+namespace ce_groups
+
+@derive(std.Json)
+pub struct SelfCheckReceipt {
+    pub ok: bool
+    pub cell: str
+    pub protocol: str
+    pub version: str
+    pub market_backend_uri: str
+    pub approve_uri: str
+    pub flagship_count: u64
+    pub starter_group_cid: str
+    pub starter_plan_cid: str
+    pub starter_member_count: u64
+    pub starter_edge_grant_count: u64
+    pub external_scoped_uri: str
+    pub attenuated_grant_cid: str
+    pub health_report_cid: str
+    pub cycle_blocked: bool
+    pub undeclared_edge_blocked: bool
+    pub escalation_blocked: bool
+    pub secret_blocked: bool
+    pub paid_passkey_blocked: bool
+    pub rollback_verified: bool
+}
+
+priv fn run_self_check() -> SelfCheckReceipt fails { GroupError } {
+    let now_s: u64 = 1798592000
+    let reg = new_group_registry()
+    let catalog = flagship_groups_catalog()
+    let count = catalog.len()
+    for i in 0..catalog.len() {
+        let _ = register_group(mut reg, catalog[i], now_s)?
+    }
+
+    let plan = compile_deployment_plan(reg, "group-new-internet-os", [], "")?
+    let ext_uri = canonical_scoped_member_uri("gpu-pool", "a1b2c3d4e5f60708")?
+    let att_grant = attenuate_edge_grant(plan.edge_grants[0], [EdgeRight.CapRead], 1800)?
+    let health = evaluate_group_health(plan, [
+        MemberProbe { member_id: "market", host_hint: "cloud-eu-nordic", reachable: true, latency_ms: 12, manifest_ok: true },
+        MemberProbe { member_id: "trana", host_hint: "home-hub-mesh", reachable: true, latency_ms: 18, manifest_ok: true },
+    ])
+
+    // Negative 1: cycle blocked
+    let cyc_a = CapabilityGroup {
+        group_id: "cyc-a"
+        title: "Cycle A"
+        version: "1.0.0"
+        owner_did: "did:ce:1111111111111111"
+        visibility: VisibilityTier.PublicOpenSource
+        description: "Cycle check A"
+        members: [
+            GroupMember {
+                member_id: "ref-b", slug: "", publisher_key: "", ce_uri: "", dual_rail_https: "",
+                host_hint: "node-a", nested_group_id: "cyc-b", required_version: "1.0.0",
+                visibility: VisibilityTier.PublicOpenSource, price_minor: 0, currency: "USD",
+                seller_id: "org:ext", required_locks: []
+            }
+        ]
+        edges: []
+        configs: []
+        revenue_splits: []
+        group_cid: ""
+        previous_group_cid: ""
+    }
+    let cyc_b = CapabilityGroup {
+        group_id: "cyc-b"
+        title: "Cycle B"
+        version: "1.0.0"
+        owner_did: "did:ce:1111111111111111"
+        visibility: VisibilityTier.PublicOpenSource
+        description: "Cycle check B"
+        members: [
+            GroupMember {
+                member_id: "ref-a", slug: "", publisher_key: "", ce_uri: "", dual_rail_https: "",
+                host_hint: "node-b", nested_group_id: "cyc-a", required_version: "1.0.0",
+                visibility: VisibilityTier.PublicOpenSource, price_minor: 0, currency: "USD",
+                seller_id: "org:ext", required_locks: []
+            }
+        ]
+        edges: []
+        configs: []
+        revenue_splits: []
+        group_cid: ""
+        previous_group_cid: ""
+    }
+    let _ = register_group(mut reg, cyc_a, now_s)?
+    let _ = register_group(mut reg, cyc_b, now_s)?
+    let cyc_res = try { compile_deployment_plan(reg, "cyc-a", [], "")? }
+    let cycle_blocked = if cyc_res is .Err(e) { e == GroupError.GroupCycleDetected } else { false }
+
+    // Negative 2: undeclared edge blocked
+    let und_res = try { authorize_member_call(plan, "onboard", "merge", EdgeRight.CapRead, "")? }
+    let undeclared_edge_blocked = if und_res is .Err(e) { e == GroupError.UndeclaredEdge } else { false }
+
+    // Negative 3: privilege escalation blocked
+    let esc_res = try { authorize_member_call(plan, "trana", "trust", EdgeRight.CapAdmin, "")? }
+    let escalation_blocked = if esc_res is .Err(e) { e == GroupError.EscalationDenied } else { false }
+
+    // Negative 4: secret in config blocked
+    let sk_p = "sk"
+    let bad_cfg = GroupConfig {
+        member_id: "market"
+        deploy_region: "eu-north"
+        replicas: 1
+        budget_cap_minor: 0
+        visibility: VisibilityTier.PublicOpenSource
+        fallback_mirrors: []
+        extra_kv: [ConfigParam { key: "api", value: "$sk_p-proj-secret123456" }]
+    }
+    let sec_res = try { compile_deployment_plan(reg, "group-new-internet-os", [bad_cfg], "")? }
+    let secret_blocked = if sec_res is .Err(e) { e == GroupError.SecretRejected } else { false }
+
+    // Negative 5: paid group without passkey blocked
+    let paid_g = CapabilityGroup {
+        group_id: "paid-mesh"
+        title: "Paid Mesh"
+        version: "1.0.0"
+        owner_did: "did:ce:2222222222222222"
+        visibility: VisibilityTier.PublicOpenSource
+        description: "Paid multi-vendor mesh"
+        members: [
+            GroupMember {
+                member_id: "gpu", slug: "gpu-pool", publisher_key: "a1b2c3d4e5f60708",
+                ce_uri: "ce://gpu-pool@a1b2c3d4e5f60708", dual_rail_https: "",
+                host_hint: "community-gpu-1", nested_group_id: "", required_version: "1.0.0",
+                visibility: VisibilityTier.PublicOpenSource, price_minor: 5000, currency: "USD",
+                seller_id: "seller-gpu", required_locks: [PasskeyLock.Pay]
+            }
+        ]
+        edges: []
+        configs: []
+        revenue_splits: [RevenueSplit { seller_id: "seller-gpu", bps: 10000 }]
+        group_cid: ""
+        previous_group_cid: ""
+    }
+    let r1 = register_group(mut reg, paid_g, now_s)?
+    let paid_res = try { compile_deployment_plan(reg, "paid-mesh", [], "")? }
+    let paid_passkey_blocked = if paid_res is .Err(e) { e == GroupError.PasskeyRequired } else { false }
+
+    // Atomic upgrade + rollback proof
+    let paid_v2 = clone_group(r1)
+    paid_v2.version = "1.1.0"
+    let _ = register_group(mut reg, paid_v2, now_s + 60)?
+    let rb = rollback_group(mut reg, "paid-mesh", r1.group_cid)?
+    let rollback_verified = rb.ok && rb.restored_group_cid == r1.group_cid
+
+    SelfCheckReceipt {
+        ok: cycle_blocked && undeclared_edge_blocked && escalation_blocked && secret_blocked && paid_passkey_blocked && rollback_verified
+        cell: GROUPS_CELL_ID.clone()
+        protocol: GROUPS_PROTOCOL_VERSION.clone()
+        version: GROUPS_ENGINE_VERSION.clone()
+        market_backend_uri: GROUPS_MARKET_URI.clone()
+        approve_uri: GROUPS_APPROVE_URI.clone()
+        flagship_count: count
+        starter_group_cid: plan.group_cid.clone()
+        starter_plan_cid: plan.deployment_plan_cid.clone()
+        starter_member_count: plan.resolved_members.len()
+        starter_edge_grant_count: plan.edge_grants.len()
+        external_scoped_uri: move ext_uri
+        attenuated_grant_cid: att_grant.chain_cid.clone()
+        health_report_cid: health.report_cid.clone()
+        cycle_blocked: cycle_blocked
+        undeclared_edge_blocked: undeclared_edge_blocked
+        escalation_blocked: escalation_blocked
+        secret_blocked: secret_blocked
+        paid_passkey_blocked: paid_passkey_blocked
+        rollback_verified: rollback_verified
+    }
+}
+
+priv fn emit_stdout(msg: str) -> u8 needs { std.sys.Stdio } {
+    let wrote = try {
+        std.sys.Stdio.write_out(std.bytes.of_str(msg).view_of())?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if wrote { 0 } else { 1 }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let cmd = if args.is_empty() { "self-check" } else { args[0].clone() }
+        if cmd == "version" {
+            return emit_stdout("$GROUPS_CELL_ID ($GROUPS_PROTOCOL_VERSION)\n")
+        }
+        if cmd == "help" {
+            return emit_stdout("ce-groups-blood commands: self-check | catalog | version | help\n")
+        }
+        if cmd == "catalog" {
+            let now_s: u64 = 1798592000
+            let reg = new_group_registry()
+            let cats = flagship_groups_catalog()
+            let registered: Vec<CapabilityGroup> = []
+            for i in 0..cats.len() {
+                let r = try { register_group(mut reg, cats[i], now_s)? }
+                if r is .Ok(g) {
+                    registered.push(move g)
+                }
+            }
+            let encoded = std.json.encode(registered)
+            return emit_stdout("$encoded\n")
+        }
+        let res = try { run_self_check()? }
+        if res is .Ok(receipt) {
+            let encoded = std.json.encode(receipt)
+            emit_stdout("$encoded\n")
+        } else {
+            let _ = emit_stdout("{\"ok\":false}\n")
+            1
+        }
+    }
+}

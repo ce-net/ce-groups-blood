@@ -1,0 +1,13 @@
+{
+  "configs": [
+    {
+      "member_id": "market",
+      "deploy_region": "eu-stockholm",
+      "replicas": 3,
+      "budget_cap_minor": 0,
+      "visibility": "PublicOpenSource",
+      "fallback_mirrors": ["https://market.ce-net.com"],
+      "extra_kv": [{ "key": "tier", "value": "production" }]
+    }
+  ]
+}

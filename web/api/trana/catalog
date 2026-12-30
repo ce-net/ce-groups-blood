@@ -1,0 +1,60 @@
+{
+  "protocol": "TRANA-CAP-CONTENT-1.0",
+  "provider": "ce://groups",
+  "cell": "cell:ce.groups@1.0.0",
+  "market_backend": "ce://market",
+  "trana_uri": "ce://trana",
+  "approve_uri": "ce://approve",
+  "items": [
+    {
+      "id": "group-new-internet-os",
+      "title": "Full Agentic-Native Internet Starter Network",
+      "kind": "CapabilityGroup",
+      "visibility": "PublicOpenSource",
+      "ce_uri": "ce://groups/group-new-internet-os",
+      "market_bundle_uri": "ce://market/bundles/group-new-internet-os",
+      "members": ["ce://market", "ce://trana", "ce://trust", "ce://agent-mesh", "ce://federate", "ce://merge", "ce://mobile-browser", "ce://onboard"],
+      "install_cmd": "ce-market-cli install-bundle group-new-internet-os"
+    },
+    {
+      "id": "group-global-supercomputer",
+      "title": "Planetary Sandboxed Compute Network",
+      "kind": "CapabilityGroup",
+      "visibility": "PublicOpenSource",
+      "ce_uri": "ce://groups/group-global-supercomputer",
+      "market_bundle_uri": "ce://market/bundles/group-global-supercomputer",
+      "members": ["ce://supercomputer", "ce://compute-market", "ce://wasm-jobs", "ce://federate", "ce://agent-mesh", "ce://market"],
+      "install_cmd": "ce-market-cli install-bundle group-global-supercomputer"
+    },
+    {
+      "id": "group-open-wechat-miniapp",
+      "title": "Drop-In Mini-App Platform",
+      "kind": "CapabilityGroup",
+      "visibility": "PublicOpenSource",
+      "ce_uri": "ce://groups/group-open-wechat-miniapp",
+      "market_bundle_uri": "ce://market/bundles/group-open-wechat-miniapp",
+      "members": ["ce://trana-sdk", "ce://trust", "ce://market", "ce://trana", "ce://wrap", "ce://mobile-browser"],
+      "install_cmd": "ce-market-cli install-bundle group-open-wechat-miniapp"
+    },
+    {
+      "id": "group-hardware-factory-mesh",
+      "title": "Autonomous Hardware, BOM & Factory Supply Chain",
+      "kind": "CapabilityGroup",
+      "visibility": "PublicOpenSource",
+      "ce_uri": "ce://groups/group-hardware-factory-mesh",
+      "market_bundle_uri": "ce://market/bundles/group-hardware-factory-mesh",
+      "members": ["ce://market", "ce://bom-dfm", "ce://suppliers", "ce://trana", "ce://trust", "ce://merge"],
+      "install_cmd": "ce-market-cli install-bundle group-hardware-factory-mesh"
+    },
+    {
+      "id": "group-zero-central-community-host",
+      "title": "Sovereign Community Node & Market Mirror",
+      "kind": "CapabilityGroup",
+      "visibility": "PublicOpenSource",
+      "ce_uri": "ce://groups/group-zero-central-community-host",
+      "market_bundle_uri": "ce://market/bundles/group-zero-central-community-host",
+      "members": ["ce://federate", "ce://merge", "ce://agent-mesh", "ce://market", "ce://trana", "ce://public-bridge"],
+      "install_cmd": "ce-market-cli install-bundle group-zero-central-community-host"
+    }
+  ]
+}

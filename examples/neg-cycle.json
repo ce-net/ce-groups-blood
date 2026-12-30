@@ -1,0 +1,23 @@
+{
+  "root": "cycle-a",
+  "groups": [
+    {
+      "group_id": "cycle-a",
+      "title": "Negative Cycle A",
+      "version": "1.0.0",
+      "owner_did": "did:ce:1111111111111111",
+      "visibility": "PublicOpenSource",
+      "members": [{ "member_id": "next", "nested_group_id": "cycle-b", "host_hint": "node-a" }],
+      "edges": []
+    },
+    {
+      "group_id": "cycle-b",
+      "title": "Negative Cycle B",
+      "version": "1.0.0",
+      "owner_did": "did:ce:1111111111111111",
+      "visibility": "PublicOpenSource",
+      "members": [{ "member_id": "back", "nested_group_id": "cycle-a", "host_hint": "node-b" }],
+      "edges": []
+    }
+  ]
+}

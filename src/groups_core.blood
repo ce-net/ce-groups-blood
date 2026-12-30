@@ -1,0 +1,1465 @@
+namespace ce_groups
+
+pub const GROUPS_PROTOCOL_VERSION: str = "CE-GROUPS-AGGREGATOR-1.0"
+pub const GROUPS_ENGINE_VERSION: str = "1.0.0"
+pub const GROUPS_CELL_ID: str = "cell:ce.groups@1.0.0"
+pub const GROUPS_APPROVE_URI: str = "ce://approve"
+pub const GROUPS_MARKET_URI: str = "ce://market"
+pub const TRANA_CONTENT_PROTOCOL: str = "TRANA-CAP-CONTENT-1.0"
+pub const MAX_GROUP_DEPTH: u64 = 16
+pub const MAX_FLATTENED_MEMBERS: u64 = 1024
+pub const MAX_REPLICAS: u64 = 1000
+pub const MAX_EDGE_TTL_S: u64 = 31536000
+
+@derive(std.Json, Eq, Copy)
+pub enum GroupError {
+    InvalidSlug
+    InvalidPublisherKey
+    InvalidUri
+    InvalidInput
+    InvalidConfig
+    LoopbackForbidden
+    RawHttpForbidden
+    SecretRejected
+    GroupCycleDetected
+    GroupNotFound
+    MemberNotFound
+    DuplicateMember
+    MaxDepthExceeded
+    MaxMembersExceeded
+    UndeclaredEdge
+    EscalationDenied
+    ScopeLeakBlocked
+    PasskeyRequired
+    BudgetExceeded
+    InvalidRevenueSplit
+    RollbackNotFound
+}
+
+@derive(std.Json, Eq, Copy)
+pub enum VisibilityTier {
+    PublicOpenSource
+    FederatedShared
+    OrgInternal
+    OwnerPrivate
+}
+
+@derive(std.Json, Eq, Copy)
+pub enum EdgeRight {
+    CapRead
+    CapSubscribe
+    CapInvoke
+    CapWrite
+    CapAdmin
+}
+
+@derive(std.Json, Eq, Copy)
+pub enum PasskeyLock {
+    Pay
+    SignLegal
+    PermanentDelete
+    ExternalSend
+}
+
+@derive(std.Json, Eq, Copy)
+pub enum HostHealthState {
+    Healthy
+    Degraded
+    Unhealthy
+}
+
+@derive(std.Json, Eq)
+pub struct ConfigParam {
+    pub key: str
+    pub value: str
+}
+
+@derive(std.Json, Eq)
+pub struct GroupMember {
+    pub member_id: str
+    pub slug: str
+    pub publisher_key: str
+    pub ce_uri: str
+    pub dual_rail_https: str
+    pub host_hint: str
+    pub nested_group_id: str
+    pub required_version: str
+    pub visibility: VisibilityTier
+    pub price_minor: u64
+    pub currency: str
+    pub seller_id: str
+    pub required_locks: Vec<PasskeyLock>
+}
+
+@derive(std.Json, Eq)
+pub struct GroupConfig {
+    pub member_id: str
+    pub deploy_region: str
+    pub replicas: u64
+    pub budget_cap_minor: u64
+    pub visibility: VisibilityTier
+    pub fallback_mirrors: Vec<str>
+    pub extra_kv: Vec<ConfigParam>
+}
+
+@derive(std.Json, Eq)
+pub struct GroupEdge {
+    pub edge_id: str
+    pub caller_member_id: str
+    pub target_member_id: str
+    pub allowed_rights: Vec<EdgeRight>
+    pub max_ttl_s: u64
+    pub require_lock: Option<PasskeyLock>
+}
+
+@derive(std.Json, Eq)
+pub struct RevenueSplit {
+    pub seller_id: str
+    pub bps: u64
+}
+
+@derive(std.Json, Eq)
+pub struct SplitPayout {
+    pub seller_id: str
+    pub bps: u64
+    pub amount_minor: u64
+}
+
+@derive(std.Json, Eq)
+pub struct CapabilityGroup {
+    pub group_id: str
+    pub title: str
+    pub version: str
+    pub owner_did: str
+    pub visibility: VisibilityTier
+    pub description: str
+    pub members: Vec<GroupMember>
+    pub edges: Vec<GroupEdge>
+    pub configs: Vec<GroupConfig>
+    pub revenue_splits: Vec<RevenueSplit>
+    pub group_cid: str
+    pub previous_group_cid: str
+}
+
+@derive(std.Json, Eq)
+pub struct ResolvedMember {
+    pub member_id: str
+    pub source_group_id: str
+    pub slug: str
+    pub ce_uri: str
+    pub dual_rail_https: str
+    pub host_hint: str
+    pub required_version: str
+    pub deploy_region: str
+    pub replicas: u64
+    pub budget_cap_minor: u64
+    pub visibility: VisibilityTier
+    pub fallback_mirrors: Vec<str>
+    pub price_minor: u64
+    pub currency: str
+    pub seller_id: str
+    pub required_locks: Vec<PasskeyLock>
+}
+
+@derive(std.Json, Eq)
+pub struct AttenuatedEdgeGrant {
+    pub grant_id: str
+    pub edge_id: str
+    pub caller_member_id: str
+    pub target_member_id: str
+    pub rights: Vec<EdgeRight>
+    pub ttl_s: u64
+    pub require_lock: Option<PasskeyLock>
+    pub parent_group_cid: str
+    pub chain_cid: str
+    pub signature_scheme: str
+}
+
+@derive(std.Json, Eq)
+pub struct DeploymentPlan {
+    pub group_id: str
+    pub title: str
+    pub version: str
+    pub group_cid: str
+    pub deployment_plan_cid: str
+    pub previous_group_cid: str
+    pub market_backend_uri: str
+    pub approve_uri: str
+    pub install_order: Vec<str>
+    pub resolved_members: Vec<ResolvedMember>
+    pub edge_grants: Vec<AttenuatedEdgeGrant>
+    pub total_price_minor: u64
+    pub currency: str
+    pub payouts: Vec<SplitPayout>
+    pub required_passkey_locks: Vec<PasskeyLock>
+    pub passkey_verified: bool
+}
+
+@derive(std.Json, Eq)
+pub struct MemberProbe {
+    pub member_id: str
+    pub host_hint: str
+    pub reachable: bool
+    pub latency_ms: u64
+    pub manifest_ok: bool
+}
+
+@derive(std.Json, Eq)
+pub struct GroupHealthReport {
+    pub group_id: str
+    pub group_cid: str
+    pub state: HostHealthState
+    pub healthy_count: u64
+    pub degraded_count: u64
+    pub unhealthy_count: u64
+    pub fallback_activated_ids: Vec<str>
+    pub report_cid: str
+}
+
+@derive(std.Json, Eq)
+pub struct GroupRevision {
+    pub group_id: str
+    pub version: str
+    pub group_cid: str
+    pub previous_group_cid: str
+    pub recorded_at_s: u64
+    pub snapshot: CapabilityGroup
+}
+
+@derive(std.Json, Eq)
+pub struct RollbackReceipt {
+    pub ok: bool
+    pub group_id: str
+    pub from_group_cid: str
+    pub restored_group_cid: str
+    pub restored_version: str
+    pub receipt_cid: str
+}
+
+@derive(std.Json)
+pub struct GroupRegistry {
+    pub groups: Vec<CapabilityGroup>
+    pub revisions: Vec<GroupRevision>
+}
+
+pub fn new_group_registry() -> GroupRegistry {
+    GroupRegistry {
+        groups: []
+        revisions: []
+    }
+}
+
+priv fn hex_nibble(n: u8) -> u8 {
+    if n < 10 { 48 + n } else { 87 + n }
+}
+
+priv fn blake3_hex_bytes(raw: [u8], num_bytes: u64) -> str {
+    let digest = std.hash.blake3(raw)
+    let limit = if num_bytes > 32 { 32 } else { num_bytes }
+    let out = std.bytes.Bytes.with_capacity(limit * 2)
+    for i in 0..limit {
+        let b = digest[i]
+        out.push_byte(hex_nibble(b >> 4))
+        out.push_byte(hex_nibble(b & 15))
+    }
+    out.to_str() catch { std.Malformed { .. } => "0000000000000000" }
+}
+
+pub fn blake3_hex_str(s: str, num_bytes: u64) -> str {
+    let raw = std.bytes.of_str(s)
+    blake3_hex_bytes(raw.view_of(), num_bytes)
+}
+
+priv fn ascii_lower_byte(b: u8) -> u8 {
+    if b >= 65 && b <= 90 { b + 32 } else { b }
+}
+
+priv fn ascii_lower(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        out.push_byte(ascii_lower_byte(s.byte(i)))
+    }
+    out.to_str() catch { std.Malformed { .. } => s.clone() }
+}
+
+priv fn is_lower_alpha(b: u8) -> bool {
+    b >= 97 && b <= 122
+}
+
+priv fn is_digit(b: u8) -> bool {
+    b >= 48 && b <= 57
+}
+
+priv fn is_lower_hex(b: u8) -> bool {
+    (b >= 48 && b <= 57) || (b >= 97 && b <= 102)
+}
+
+pub fn visibility_label(v: VisibilityTier) -> str {
+    match v {
+        VisibilityTier.PublicOpenSource => "PublicOpenSource"
+        VisibilityTier.FederatedShared => "FederatedShared"
+        VisibilityTier.OrgInternal => "OrgInternal"
+        VisibilityTier.OwnerPrivate => "OwnerPrivate"
+    }
+}
+
+pub fn right_label(r: EdgeRight) -> str {
+    match r {
+        EdgeRight.CapRead => "CapRead"
+        EdgeRight.CapSubscribe => "CapSubscribe"
+        EdgeRight.CapInvoke => "CapInvoke"
+        EdgeRight.CapWrite => "CapWrite"
+        EdgeRight.CapAdmin => "CapAdmin"
+    }
+}
+
+pub fn lock_label(l: PasskeyLock) -> str {
+    match l {
+        PasskeyLock.Pay => "Pay"
+        PasskeyLock.SignLegal => "SignLegal"
+        PasskeyLock.PermanentDelete => "PermanentDelete"
+        PasskeyLock.ExternalSend => "ExternalSend"
+    }
+}
+
+priv fn join2(a: str, b: str) -> str {
+    "$a$b"
+}
+
+// 10-family fail-closed secret scrubber
+pub fn validate_no_secrets(text: str) fails { GroupError } {
+    let low = ascii_lower(text)
+    if text.contains(join2("sk", "-proj-")) || text.contains(join2("sk", "-live-")) || text.contains(join2("sk", "_live_"))
+        || text.contains(join2("gh", "p_")) || text.contains(join2("gh", "o_")) || text.contains(join2("github", "_pat_"))
+        || text.contains(join2("AK", "IA")) || text.contains(join2("AI", "za"))
+        || text.contains(join2("xo", "xb-")) || text.contains(join2("xo", "xp-"))
+        || text.contains(join2("gl", "pat-")) || text.contains(join2("np", "m_"))
+        || text.contains(join2("BEGIN ", "PRIVATE KEY")) || text.contains(join2("BEGIN ", "OPENSSH PRIVATE KEY"))
+        || text.contains(join2("BEGIN ", "RSA PRIVATE KEY")) || text.contains(join2("AGE-", "SECRET-KEY-"))
+        || low.contains(join2("bear", "er ")) || low.contains(join2("pass", "word=")) || low.contains(join2("api", "_key="))
+        || low.contains(join2("sec", "ret=")) || low.contains(join2("private", "_key=")) {
+        fail .SecretRejected
+    }
+}
+
+pub fn validate_no_loopback(text: str) fails { GroupError } {
+    let low = ascii_lower(text)
+    if low.contains("127.0.0.1") || low.contains("localhost") || low.contains("[::1]")
+        || low.contains("::1") || low.contains("0.0.0.0") || low.contains(join2(":", "7780"))
+        || low.contains("..") || low.contains("%2e") {
+        fail .LoopbackForbidden
+    }
+}
+
+pub fn validate_slug(raw: str) -> str fails { GroupError } {
+    let s = raw.trim()
+    if s.len() < 2 || s.len() > 48 {
+        fail .InvalidSlug
+    }
+    if !is_lower_alpha(s.byte(0)) {
+        fail .InvalidSlug
+    }
+    if s.byte(s.len() - 1) == 45 {
+        fail .InvalidSlug
+    }
+    let prev_dash = false
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b == 45 {
+            if prev_dash {
+                fail .InvalidSlug
+            }
+            prev_dash = true
+        } else if is_lower_alpha(b) || is_digit(b) {
+            prev_dash = false
+        } else {
+            fail .InvalidSlug
+        }
+    }
+    s
+}
+
+pub fn validate_publisher_key(raw: str) -> str fails { GroupError } {
+    let s = ascii_lower(raw.trim())
+    if s.len() < 16 || s.len() > 64 {
+        fail .InvalidPublisherKey
+    }
+    for i in 0..s.len() {
+        if !is_lower_hex(s.byte(i)) {
+            fail .InvalidPublisherKey
+        }
+    }
+    s
+}
+
+// Accepts ce://<slug> OR permissionless ce://<slug>@<pub16>
+pub fn validate_member_uri(raw: str) -> str fails { GroupError } {
+    let s = raw.trim()
+    if s.is_empty() {
+        fail .InvalidUri
+    }
+    validate_no_secrets(s)?
+    validate_no_loopback(s)?
+    let low = ascii_lower(s)
+    if low.starts_with("http://") || low.starts_with("https://") {
+        fail .RawHttpForbidden
+    }
+    if !s.starts_with("ce://") {
+        fail .InvalidUri
+    }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b <= 32 || b == 127 {
+            fail .InvalidUri
+        }
+    }
+    let rest = s[5..s.len()]
+    if rest.is_empty() {
+        fail .InvalidUri
+    }
+    let host_part = try {
+        let idx = rest.find("/")?
+        rest[0..idx].clone()
+    } catch {
+        NotFound { .. } => rest.clone()
+    }
+    let parts = host_part.split("@")
+    if parts.len() == 1 {
+        let _ = validate_slug(parts[0])?
+    } else if parts.len() == 2 {
+        let _ = validate_slug(parts[0])?
+        let _ = validate_publisher_key(parts[1])?
+    } else {
+        fail .InvalidUri
+    }
+    s
+}
+
+pub fn validate_dual_rail_https(raw: str) -> str fails { GroupError } {
+    let s = raw.trim()
+    if s.is_empty() {
+        return ""
+    }
+    validate_no_secrets(s)?
+    validate_no_loopback(s)?
+    if s.starts_with("http://") {
+        fail .RawHttpForbidden
+    }
+    if !s.starts_with("https://") {
+        fail .InvalidUri
+    }
+    if s.contains("@") || s.contains(" ") {
+        fail .InvalidUri
+    }
+    s
+}
+
+pub fn canonical_scoped_member_uri(slug: str, publisher_key: str) -> str fails { GroupError } {
+    let clean_slug = validate_slug(slug)?
+    if publisher_key.trim().is_empty() {
+        return validate_member_uri("ce://$clean_slug")?
+    }
+    let clean_key = validate_publisher_key(publisher_key)?
+    let prefix = clean_key[0..16]
+    validate_member_uri("ce://$clean_slug@$prefix")?
+}
+
+priv fn clone_str_vec(xs: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..xs.len() {
+        out.push(xs[i].clone())
+    }
+    out
+}
+
+priv fn clone_locks(xs: Vec<PasskeyLock>) -> Vec<PasskeyLock> {
+    let out: Vec<PasskeyLock> = []
+    for i in 0..xs.len() {
+        out.push(xs[i])
+    }
+    out
+}
+
+priv fn clone_rights(xs: Vec<EdgeRight>) -> Vec<EdgeRight> {
+    let out: Vec<EdgeRight> = []
+    for i in 0..xs.len() {
+        out.push(xs[i])
+    }
+    out
+}
+
+priv fn clone_config_params(xs: Vec<ConfigParam>) -> Vec<ConfigParam> {
+    let out: Vec<ConfigParam> = []
+    for i in 0..xs.len() {
+        out.push(ConfigParam { key: xs[i].key.clone(), value: xs[i].value.clone() })
+    }
+    out
+}
+
+priv fn clone_member(m: GroupMember) -> GroupMember {
+    GroupMember {
+        member_id: m.member_id.clone()
+        slug: m.slug.clone()
+        publisher_key: m.publisher_key.clone()
+        ce_uri: m.ce_uri.clone()
+        dual_rail_https: m.dual_rail_https.clone()
+        host_hint: m.host_hint.clone()
+        nested_group_id: m.nested_group_id.clone()
+        required_version: m.required_version.clone()
+        visibility: m.visibility
+        price_minor: m.price_minor
+        currency: m.currency.clone()
+        seller_id: m.seller_id.clone()
+        required_locks: clone_locks(m.required_locks)
+    }
+}
+
+priv fn clone_edge(e: GroupEdge) -> GroupEdge {
+    GroupEdge {
+        edge_id: e.edge_id.clone()
+        caller_member_id: e.caller_member_id.clone()
+        target_member_id: e.target_member_id.clone()
+        allowed_rights: clone_rights(e.allowed_rights)
+        max_ttl_s: e.max_ttl_s
+        require_lock: e.require_lock
+    }
+}
+
+priv fn clone_config(c: GroupConfig) -> GroupConfig {
+    GroupConfig {
+        member_id: c.member_id.clone()
+        deploy_region: c.deploy_region.clone()
+        replicas: c.replicas
+        budget_cap_minor: c.budget_cap_minor
+        visibility: c.visibility
+        fallback_mirrors: clone_str_vec(c.fallback_mirrors)
+        extra_kv: clone_config_params(c.extra_kv)
+    }
+}
+
+priv fn clone_splits(xs: Vec<RevenueSplit>) -> Vec<RevenueSplit> {
+    let out: Vec<RevenueSplit> = []
+    for i in 0..xs.len() {
+        out.push(RevenueSplit { seller_id: xs[i].seller_id.clone(), bps: xs[i].bps })
+    }
+    out
+}
+
+pub fn clone_group(g: CapabilityGroup) -> CapabilityGroup {
+    let ms: Vec<GroupMember> = []
+    for i in 0..g.members.len() {
+        ms.push(clone_member(g.members[i]))
+    }
+    let es: Vec<GroupEdge> = []
+    for i in 0..g.edges.len() {
+        es.push(clone_edge(g.edges[i]))
+    }
+    let cs: Vec<GroupConfig> = []
+    for i in 0..g.configs.len() {
+        cs.push(clone_config(g.configs[i]))
+    }
+    CapabilityGroup {
+        group_id: g.group_id.clone()
+        title: g.title.clone()
+        version: g.version.clone()
+        owner_did: g.owner_did.clone()
+        visibility: g.visibility
+        description: g.description.clone()
+        members: move ms
+        edges: move es
+        configs: move cs
+        revenue_splits: clone_splits(g.revenue_splits)
+        group_cid: g.group_cid.clone()
+        previous_group_cid: g.previous_group_cid.clone()
+    }
+}
+
+priv fn str_vec_contains(xs: Vec<str>, needle: str) -> bool {
+    for i in 0..xs.len() {
+        if xs[i] == needle {
+            return true
+        }
+    }
+    false
+}
+
+priv fn rights_contains(xs: Vec<EdgeRight>, target: EdgeRight) -> bool {
+    for i in 0..xs.len() {
+        if xs[i] == target {
+            return true
+        }
+    }
+    false
+}
+
+priv fn locks_contains(xs: Vec<PasskeyLock>, target: PasskeyLock) -> bool {
+    for i in 0..xs.len() {
+        if xs[i] == target {
+            return true
+        }
+    }
+    false
+}
+
+priv fn push_unique_lock(mut xs: Vec<PasskeyLock>, l: PasskeyLock) {
+    if !locks_contains(xs, l) {
+        xs.push(l)
+    }
+}
+
+pub fn validate_group_config(cfg: GroupConfig) fails { GroupError } {
+    validate_no_secrets(cfg.member_id)?
+    validate_no_secrets(cfg.deploy_region)?
+    validate_no_loopback(cfg.deploy_region)?
+    if cfg.member_id.trim().is_empty() {
+        fail .InvalidConfig
+    }
+    if cfg.replicas == 0 || cfg.replicas > MAX_REPLICAS {
+        fail .InvalidConfig
+    }
+    for i in 0..cfg.fallback_mirrors.len() {
+        let m = cfg.fallback_mirrors[i]
+        validate_no_secrets(m)?
+        validate_no_loopback(m)?
+        if m.starts_with("ce://") {
+            let _ = validate_member_uri(m)?
+        } else if m.starts_with("https://") {
+            let _ = validate_dual_rail_https(m)?
+        } else {
+            fail .RawHttpForbidden
+        }
+    }
+    for j in 0..cfg.extra_kv.len() {
+        validate_no_secrets(cfg.extra_kv[j].key)?
+        validate_no_secrets(cfg.extra_kv[j].value)?
+        validate_no_loopback(cfg.extra_kv[j].value)?
+    }
+}
+
+pub fn compute_group_cid(g: CapabilityGroup) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_str("ce-group-v1|")
+    b.push_str(g.group_id)
+    b.push_str("|")
+    b.push_str(g.version)
+    b.push_str("|")
+    b.push_str(g.owner_did)
+    b.push_str("|")
+    b.push_str(visibility_label(g.visibility))
+    for i in 0..g.members.len() {
+        let m = g.members[i]
+        b.push_str("|M:")
+        b.push_str(m.member_id)
+        b.push_str(":")
+        b.push_str(m.ce_uri)
+        b.push_str(":")
+        b.push_str(m.nested_group_id)
+        b.push_str(":")
+        b.push_str(m.host_hint)
+        b.push_str(":")
+        b.push_u64(m.price_minor)
+    }
+    for j in 0..g.edges.len() {
+        let e = g.edges[j]
+        b.push_str("|E:")
+        b.push_str(e.edge_id)
+        b.push_str(":")
+        b.push_str(e.caller_member_id)
+        b.push_str("->")
+        b.push_str(e.target_member_id)
+        b.push_str(":")
+        b.push_u64(e.max_ttl_s)
+        for k in 0..e.allowed_rights.len() {
+            b.push_str(",")
+            b.push_str(right_label(e.allowed_rights[k]))
+        }
+    }
+    for c_i in 0..g.configs.len() {
+        let c = g.configs[c_i]
+        b.push_str("|C:")
+        b.push_str(c.member_id)
+        b.push_str(":")
+        b.push_str(c.deploy_region)
+        b.push_str(":")
+        b.push_u64(c.replicas)
+        b.push_str(":")
+        b.push_u64(c.budget_cap_minor)
+    }
+    let raw = b.to_str() catch { std.Malformed { .. } => "ce-group-v1" }
+    blake3_hex_str(raw, 32)
+}
+
+pub fn validate_capability_group(g: CapabilityGroup) fails { GroupError } {
+    let _ = validate_slug(g.group_id)?
+    validate_no_secrets(g.title)?
+    validate_no_secrets(g.description)?
+    validate_no_secrets(g.owner_did)?
+    validate_no_loopback(g.description)?
+    if g.title.trim().is_empty() || g.version.trim().is_empty() || g.members.is_empty() {
+        fail .InvalidInput
+    }
+    if g.members.len() > MAX_FLATTENED_MEMBERS {
+        fail .MaxMembersExceeded
+    }
+    let seen_ids: Vec<str> = []
+    for i in 0..g.members.len() {
+        let m = g.members[i]
+        let _ = validate_slug(m.member_id)?
+        if str_vec_contains(seen_ids, m.member_id) {
+            fail .DuplicateMember
+        }
+        seen_ids.push(m.member_id.clone())
+        validate_no_secrets(m.host_hint)?
+        validate_no_loopback(m.host_hint)?
+        validate_no_secrets(m.seller_id)?
+        if m.nested_group_id.is_empty() {
+            let _ = validate_slug(m.slug)?
+            let _ = validate_member_uri(m.ce_uri)?
+            let _ = validate_dual_rail_https(m.dual_rail_https)?
+        } else {
+            let _ = validate_slug(m.nested_group_id)?
+        }
+    }
+    for j in 0..g.edges.len() {
+        let e = g.edges[j]
+        if e.edge_id.trim().is_empty() || e.allowed_rights.is_empty() {
+            fail .InvalidInput
+        }
+        if e.max_ttl_s == 0 || e.max_ttl_s > MAX_EDGE_TTL_S {
+            fail .InvalidConfig
+        }
+        if e.caller_member_id == e.target_member_id {
+            fail .InvalidInput
+        }
+        if !str_vec_contains(seen_ids, e.caller_member_id) || !str_vec_contains(seen_ids, e.target_member_id) {
+            fail .MemberNotFound
+        }
+    }
+    for k in 0..g.configs.len() {
+        validate_group_config(g.configs[k])?
+    }
+    if !g.revenue_splits.is_empty() {
+        let total_bps: u64 = 0
+        for s_i in 0..g.revenue_splits.len() {
+            let sp = g.revenue_splits[s_i]
+            validate_no_secrets(sp.seller_id)?
+            if sp.seller_id.trim().is_empty() || sp.bps == 0 || sp.bps > 10000 {
+                fail .InvalidRevenueSplit
+            }
+            total_bps += sp.bps
+        }
+        if total_bps != 10000 {
+            fail .InvalidRevenueSplit
+        }
+    }
+}
+
+priv fn find_group_index(reg: GroupRegistry, group_id: str) -> Option<u64> {
+    for i in 0..reg.groups.len() {
+        if reg.groups[i].group_id == group_id {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+pub fn register_group(mut reg: GroupRegistry, raw: CapabilityGroup, now_s: u64) -> CapabilityGroup fails { GroupError } {
+    validate_capability_group(raw)?
+    let g = clone_group(raw)
+    let prev_cid = match find_group_index(reg, g.group_id) {
+        .Some(idx) => reg.groups[idx].group_cid.clone()
+        .None => ""
+    }
+    g.previous_group_cid = prev_cid.clone()
+    g.group_cid = compute_group_cid(g)
+    let snap = clone_group(g)
+    match find_group_index(reg, g.group_id) {
+        .Some(idx) => {
+            reg.groups[idx] = clone_group(g)
+        }
+        .None => {
+            reg.groups.push(clone_group(g))
+        }
+    }
+    reg.revisions.push(GroupRevision {
+        group_id: g.group_id.clone()
+        version: g.version.clone()
+        group_cid: g.group_cid.clone()
+        previous_group_cid: move prev_cid
+        recorded_at_s: now_s
+        snapshot: move snap
+    })
+    g
+}
+
+priv fn find_config_for(configs: Vec<GroupConfig>, member_id: str) -> Option<GroupConfig> {
+    let wildcard: Option<GroupConfig> = .None
+    for i in 0..configs.len() {
+        if configs[i].member_id == member_id {
+            return .Some(clone_config(configs[i]))
+        }
+        if configs[i].member_id == "*" {
+            wildcard = .Some(clone_config(configs[i]))
+        }
+    }
+    wildcard
+}
+
+priv fn dfs_flatten_group(
+    reg: GroupRegistry,
+    group_id: str,
+    depth: u64,
+    mut visiting: Vec<str>,
+    mut out_members: Vec<ResolvedMember>,
+    mut out_edges: Vec<GroupEdge>,
+    mut out_order: Vec<str>,
+    overrides: Vec<GroupConfig>,
+) fails { GroupError } {
+    if depth > MAX_GROUP_DEPTH {
+        fail .MaxDepthExceeded
+    }
+    if str_vec_contains(visiting, group_id) {
+        fail .GroupCycleDetected
+    }
+    let idx_opt = find_group_index(reg, group_id)
+    let .Some(idx) = idx_opt else {
+        fail .GroupNotFound
+    }
+    let g = clone_group(reg.groups[idx])
+    visiting.push(group_id.clone())
+
+    for i in 0..g.members.len() {
+        let m = g.members[i]
+        if !m.nested_group_id.is_empty() {
+            dfs_flatten_group(
+                reg,
+                m.nested_group_id,
+                depth + 1,
+                mut visiting,
+                mut out_members,
+                mut out_edges,
+                mut out_order,
+                overrides,
+            )?
+        } else {
+            if out_members.len() >= MAX_FLATTENED_MEMBERS {
+                fail .MaxMembersExceeded
+            }
+            let base_cfg = find_config_for(g.configs, m.member_id)
+            let ov_cfg = find_config_for(overrides, m.member_id)
+            let eff_region = "global"
+            let eff_replicas: u64 = 1
+            let eff_budget: u64 = 0
+            let eff_vis = m.visibility
+            let eff_mirrors: Vec<str> = []
+
+            if base_cfg is .Some(bc) {
+                if !bc.deploy_region.is_empty() { eff_region = bc.deploy_region.clone() }
+                eff_replicas = bc.replicas
+                eff_budget = bc.budget_cap_minor
+                eff_vis = bc.visibility
+                eff_mirrors = clone_str_vec(bc.fallback_mirrors)
+            }
+            if ov_cfg is .Some(oc) {
+                validate_group_config(oc)?
+                if !oc.deploy_region.is_empty() { eff_region = oc.deploy_region.clone() }
+                eff_replicas = oc.replicas
+                if oc.budget_cap_minor > 0 { eff_budget = oc.budget_cap_minor }
+                eff_vis = oc.visibility
+                if !oc.fallback_mirrors.is_empty() {
+                    eff_mirrors = clone_str_vec(oc.fallback_mirrors)
+                }
+            }
+            if eff_budget > 0 && m.price_minor > eff_budget {
+                fail .BudgetExceeded
+            }
+
+            let qualified_id = if depth == 0 { m.member_id.clone() } else { "${g.group_id}.${m.member_id}" }
+            out_order.push(qualified_id.clone())
+            out_members.push(ResolvedMember {
+                member_id: move qualified_id
+                source_group_id: g.group_id.clone()
+                slug: m.slug.clone()
+                ce_uri: m.ce_uri.clone()
+                dual_rail_https: m.dual_rail_https.clone()
+                host_hint: m.host_hint.clone()
+                required_version: m.required_version.clone()
+                deploy_region: move eff_region
+                replicas: eff_replicas
+                budget_cap_minor: eff_budget
+                visibility: eff_vis
+                fallback_mirrors: move eff_mirrors
+                price_minor: m.price_minor
+                currency: m.currency.clone()
+                seller_id: m.seller_id.clone()
+                required_locks: clone_locks(m.required_locks)
+            })
+        }
+    }
+
+    for j in 0..g.edges.len() {
+        let e = g.edges[j]
+        let c_id = if depth == 0 { e.caller_member_id.clone() } else { "${g.group_id}.${e.caller_member_id}" }
+        let t_id = if depth == 0 { e.target_member_id.clone() } else { "${g.group_id}.${e.target_member_id}" }
+        out_edges.push(GroupEdge {
+            edge_id: if depth == 0 { e.edge_id.clone() } else { "${g.group_id}.${e.edge_id}" }
+            caller_member_id: move c_id
+            target_member_id: move t_id
+            allowed_rights: clone_rights(e.allowed_rights)
+            max_ttl_s: e.max_ttl_s
+            require_lock: e.require_lock
+        })
+    }
+
+    let _ = visiting.pop() catch { NotFound { .. } => fail .InvalidInput }
+}
+
+priv fn compute_plan_cid(
+    group_cid: str,
+    members: Vec<ResolvedMember>,
+    grants: Vec<AttenuatedEdgeGrant>,
+    total_price_minor: u64,
+) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_str("ce-group-plan-v1|")
+    b.push_str(group_cid)
+    b.push_str("|price:")
+    b.push_u64(total_price_minor)
+    for i in 0..members.len() {
+        let m = members[i]
+        b.push_str("|RM:")
+        b.push_str(m.member_id)
+        b.push_str("@")
+        b.push_str(m.deploy_region)
+        b.push_str("x")
+        b.push_u64(m.replicas)
+        b.push_str(":")
+        b.push_str(m.ce_uri)
+    }
+    for j in 0..grants.len() {
+        b.push_str("|G:")
+        b.push_str(grants[j].chain_cid)
+    }
+    let raw = b.to_str() catch { std.Malformed { .. } => "ce-group-plan-v1" }
+    blake3_hex_str(raw, 32)
+}
+
+pub fn compile_deployment_plan(
+    reg: GroupRegistry,
+    group_id: str,
+    overrides: Vec<GroupConfig>,
+    owner_passkey_ref: str,
+) -> DeploymentPlan fails { GroupError } {
+    validate_no_secrets(owner_passkey_ref)?
+    for ov_i in 0..overrides.len() {
+        validate_group_config(overrides[ov_i])?
+    }
+    let idx_opt = find_group_index(reg, group_id)
+    let .Some(idx) = idx_opt else {
+        fail .GroupNotFound
+    }
+    let root = clone_group(reg.groups[idx])
+
+    let visiting: Vec<str> = []
+    let resolved_members: Vec<ResolvedMember> = []
+    let raw_edges: Vec<GroupEdge> = []
+    let install_order: Vec<str> = []
+
+    dfs_flatten_group(
+        reg,
+        group_id,
+        0,
+        mut visiting,
+        mut resolved_members,
+        mut raw_edges,
+        mut install_order,
+        overrides,
+    )?
+
+    let total_price: u64 = 0
+    let eff_currency = "USD"
+    let required_locks: Vec<PasskeyLock> = []
+
+    for i in 0..resolved_members.len() {
+        let rm = resolved_members[i]
+        total_price += rm.price_minor
+        if !rm.currency.is_empty() {
+            eff_currency = rm.currency.clone()
+        }
+        for l_i in 0..rm.required_locks.len() {
+            push_unique_lock(mut required_locks, rm.required_locks[l_i])
+        }
+    }
+
+    if total_price > 0 {
+        push_unique_lock(mut required_locks, PasskeyLock.Pay)
+    }
+
+    let edge_grants: Vec<AttenuatedEdgeGrant> = []
+    for e_i in 0..raw_edges.len() {
+        let e = raw_edges[e_i]
+        if e.require_lock is .Some(lk) {
+            push_unique_lock(mut required_locks, lk)
+        }
+        let r_buf = std.bytes.Bytes.new()
+        r_buf.push_str(root.group_cid)
+        r_buf.push_str("|")
+        r_buf.push_str(e.caller_member_id)
+        r_buf.push_str("->")
+        r_buf.push_str(e.target_member_id)
+        r_buf.push_str("|")
+        r_buf.push_u64(e.max_ttl_s)
+        for r_k in 0..e.allowed_rights.len() {
+            r_buf.push_str("|")
+            r_buf.push_str(right_label(e.allowed_rights[r_k]))
+        }
+        let r_str = r_buf.to_str() catch { std.Malformed { .. } => "edge" }
+        let chain_cid = blake3_hex_str("ce-edge-grant-v1|$r_str", 32)
+        let grant_id = "grant-${chain_cid[0..16]}"
+        edge_grants.push(AttenuatedEdgeGrant {
+            grant_id: move grant_id
+            edge_id: e.edge_id.clone()
+            caller_member_id: e.caller_member_id.clone()
+            target_member_id: e.target_member_id.clone()
+            rights: clone_rights(e.allowed_rights)
+            ttl_s: e.max_ttl_s
+            require_lock: e.require_lock
+            parent_group_cid: root.group_cid.clone()
+            chain_cid: move chain_cid
+            signature_scheme: "ed25519-attenuated-v1"
+        })
+    }
+
+    // Fail-closed hardware passkey gate at ce://approve for paid groups or passkey-locked operations
+    let passkey_ok = !owner_passkey_ref.trim().is_empty()
+    if !required_locks.is_empty() && !passkey_ok {
+        fail .PasskeyRequired
+    }
+
+    // Exact minor-unit multi-vendor revenue splits
+    let payouts: Vec<SplitPayout> = []
+    if total_price > 0 && !root.revenue_splits.is_empty() {
+        let allocated: u64 = 0
+        for s_i in 0..root.revenue_splits.len() {
+            let sp = root.revenue_splits[s_i]
+            let amt = if s_i + 1 == root.revenue_splits.len() {
+                total_price - allocated
+            } else {
+                (total_price * sp.bps) / 10000
+            }
+            allocated += amt
+            payouts.push(SplitPayout {
+                seller_id: sp.seller_id.clone()
+                bps: sp.bps
+                amount_minor: amt
+            })
+        }
+    }
+
+    let plan_cid = compute_plan_cid(root.group_cid, resolved_members, edge_grants, total_price)
+
+    DeploymentPlan {
+        group_id: root.group_id.clone()
+        title: root.title.clone()
+        version: root.version.clone()
+        group_cid: root.group_cid.clone()
+        deployment_plan_cid: move plan_cid
+        previous_group_cid: root.previous_group_cid.clone()
+        market_backend_uri: GROUPS_MARKET_URI.clone()
+        approve_uri: GROUPS_APPROVE_URI.clone()
+        install_order: move install_order
+        resolved_members: move resolved_members
+        edge_grants: move edge_grants
+        total_price_minor: total_price
+        currency: move eff_currency
+        payouts: move payouts
+        required_passkey_locks: move required_locks
+        passkey_verified: passkey_ok
+    }
+}
+
+pub fn attenuate_edge_grant(
+    parent: AttenuatedEdgeGrant,
+    narrowed_rights: Vec<EdgeRight>,
+    narrowed_ttl_s: u64,
+) -> AttenuatedEdgeGrant fails { GroupError } {
+    if narrowed_rights.is_empty() || narrowed_ttl_s == 0 {
+        fail .InvalidConfig
+    }
+    if narrowed_ttl_s > parent.ttl_s {
+        fail .EscalationDenied
+    }
+    for i in 0..narrowed_rights.len() {
+        if !rights_contains(parent.rights, narrowed_rights[i]) {
+            fail .EscalationDenied
+        }
+    }
+    let child_cid = blake3_hex_str(
+        "ce-edge-attenuate-v1|${parent.chain_cid}|${parent.caller_member_id}|${parent.target_member_id}|$narrowed_ttl_s",
+        32,
+    )
+    AttenuatedEdgeGrant {
+        grant_id: "grant-${child_cid[0..16]}"
+        edge_id: parent.edge_id.clone()
+        caller_member_id: parent.caller_member_id.clone()
+        target_member_id: parent.target_member_id.clone()
+        rights: clone_rights(narrowed_rights)
+        ttl_s: narrowed_ttl_s
+        require_lock: parent.require_lock
+        parent_group_cid: parent.parent_group_cid.clone()
+        chain_cid: move child_cid
+        signature_scheme: "ed25519-attenuated-v1"
+    }
+}
+
+priv fn find_resolved_member(plan: DeploymentPlan, member_id: str) -> Option<ResolvedMember> {
+    for i in 0..plan.resolved_members.len() {
+        let m = plan.resolved_members[i]
+        if m.member_id == member_id {
+            return .Some(ResolvedMember {
+                member_id: m.member_id.clone()
+                source_group_id: m.source_group_id.clone()
+                slug: m.slug.clone()
+                ce_uri: m.ce_uri.clone()
+                dual_rail_https: m.dual_rail_https.clone()
+                host_hint: m.host_hint.clone()
+                required_version: m.required_version.clone()
+                deploy_region: m.deploy_region.clone()
+                replicas: m.replicas
+                budget_cap_minor: m.budget_cap_minor
+                visibility: m.visibility
+                fallback_mirrors: clone_str_vec(m.fallback_mirrors)
+                price_minor: m.price_minor
+                currency: m.currency.clone()
+                seller_id: m.seller_id.clone()
+                required_locks: clone_locks(m.required_locks)
+            })
+        }
+    }
+    .None
+}
+
+// Least-privilege inter-capability call gate (no cluster-admin wildcards!)
+pub fn authorize_member_call(
+    plan: DeploymentPlan,
+    caller_id: str,
+    target_id: str,
+    requested_right: EdgeRight,
+    passkey_sig_ref: str,
+) -> AttenuatedEdgeGrant fails { GroupError } {
+    let caller_opt = find_resolved_member(plan, caller_id)
+    let .Some(caller) = caller_opt else {
+        fail .MemberNotFound
+    }
+    let target_opt = find_resolved_member(plan, target_id)
+    let .Some(target) = target_opt else {
+        fail .MemberNotFound
+    }
+
+    // Fail-closed scope firewall: PublicOpenSource cannot call OwnerPrivate or OrgInternal directly
+    if caller.visibility == VisibilityTier.PublicOpenSource
+        && (target.visibility == VisibilityTier.OwnerPrivate || target.visibility == VisibilityTier.OrgInternal) {
+        fail .ScopeLeakBlocked
+    }
+
+    let found_edge: Option<AttenuatedEdgeGrant> = .None
+    for i in 0..plan.edge_grants.len() {
+        let g = plan.edge_grants[i]
+        if g.caller_member_id == caller_id && g.target_member_id == target_id {
+            found_edge = .Some(AttenuatedEdgeGrant {
+                grant_id: g.grant_id.clone()
+                edge_id: g.edge_id.clone()
+                caller_member_id: g.caller_member_id.clone()
+                target_member_id: g.target_member_id.clone()
+                rights: clone_rights(g.rights)
+                ttl_s: g.ttl_s
+                require_lock: g.require_lock
+                parent_group_cid: g.parent_group_cid.clone()
+                chain_cid: g.chain_cid.clone()
+                signature_scheme: g.signature_scheme.clone()
+            })
+            break
+        }
+    }
+    let .Some(grant) = found_edge else {
+        fail .UndeclaredEdge
+    }
+
+    if !rights_contains(grant.rights, requested_right) {
+        fail .EscalationDenied
+    }
+
+    if grant.require_lock is .Some(_) && passkey_sig_ref.trim().is_empty() {
+        fail .PasskeyRequired
+    }
+
+    grant
+}
+
+pub fn evaluate_group_health(plan: DeploymentPlan, probes: Vec<MemberProbe>) -> GroupHealthReport {
+    let healthy: u64 = 0
+    let degraded: u64 = 0
+    let unhealthy: u64 = 0
+    let fallbacks: Vec<str> = []
+
+    for i in 0..plan.resolved_members.len() {
+        let rm = plan.resolved_members[i]
+        let found = false
+        for p_i in 0..probes.len() {
+            let pr = probes[p_i]
+            if pr.member_id == rm.member_id {
+                found = true
+                if pr.reachable && pr.manifest_ok {
+                    healthy += 1
+                } else if !rm.fallback_mirrors.is_empty() {
+                    degraded += 1
+                    fallbacks.push(rm.member_id.clone())
+                } else {
+                    unhealthy += 1
+                }
+                break
+            }
+        }
+        if !found {
+            if !rm.fallback_mirrors.is_empty() {
+                degraded += 1
+                fallbacks.push(rm.member_id.clone())
+            } else {
+                unhealthy += 1
+            }
+        }
+    }
+
+    let state = if unhealthy > 0 {
+        HostHealthState.Unhealthy
+    } else if degraded > 0 {
+        HostHealthState.Degraded
+    } else {
+        HostHealthState.Healthy
+    }
+
+    let report_cid = blake3_hex_str(
+        "ce-group-health-v1|${plan.group_cid}|$healthy|$degraded|$unhealthy",
+        32,
+    )
+
+    GroupHealthReport {
+        group_id: plan.group_id.clone()
+        group_cid: plan.group_cid.clone()
+        state: state
+        healthy_count: healthy
+        degraded_count: degraded
+        unhealthy_count: unhealthy
+        fallback_activated_ids: move fallbacks
+        report_cid: move report_cid
+    }
+}
+
+pub fn rollback_group(
+    mut reg: GroupRegistry,
+    group_id: str,
+    target_group_cid: str,
+) -> RollbackReceipt fails { GroupError } {
+    let cur_idx_opt = find_group_index(reg, group_id)
+    let .Some(cur_idx) = cur_idx_opt else {
+        fail .GroupNotFound
+    }
+    let from_cid = reg.groups[cur_idx].group_cid.clone()
+    for i in 0..reg.revisions.len() {
+        let rev = reg.revisions[i]
+        if rev.group_id == group_id && rev.group_cid == target_group_cid {
+            let restored = clone_group(rev.snapshot)
+            reg.groups[cur_idx] = clone_group(restored)
+            let rcpt_cid = blake3_hex_str(
+                "ce-group-rollback-v1|$group_id|$from_cid|${restored.group_cid}",
+                32,
+            )
+            return RollbackReceipt {
+                ok: true
+                group_id: group_id.clone()
+                from_group_cid: move from_cid
+                restored_group_cid: restored.group_cid.clone()
+                restored_version: restored.version.clone()
+                receipt_cid: move rcpt_cid
+            }
+        }
+    }
+    fail .RollbackNotFound
+}
+
+priv struct LeafSpec {
+    id: str
+    slug: str
+    host_hint: str
+    dual_rail: str
+}
+
+priv fn make_leaf_member(spec: LeafSpec) -> GroupMember {
+    GroupMember {
+        member_id: spec.id.clone()
+        slug: spec.slug.clone()
+        publisher_key: ""
+        ce_uri: "ce://${spec.slug}"
+        dual_rail_https: spec.dual_rail.clone()
+        host_hint: spec.host_hint.clone()
+        nested_group_id: ""
+        required_version: "1.0.0"
+        visibility: VisibilityTier.PublicOpenSource
+        price_minor: 0
+        currency: "USD"
+        seller_id: "org:ce-net"
+        required_locks: []
+    }
+}
+
+pub fn flagship_groups_catalog() -> Vec<CapabilityGroup> {
+    let g1 = CapabilityGroup {
+        group_id: "group-new-internet-os"
+        title: "Full Agentic-Native Internet Starter Network"
+        version: "1.0.0"
+        owner_did: "did:ce:ce00000000000001"
+        visibility: VisibilityTier.PublicOpenSource
+        description: "Complete install-at-once CE-Net starter network wiring ce://market, ce://trana, ce://trust, ce://agent-mesh, ce://federate, ce://merge, ce://mobile-browser, and ce://onboard across multi-host nodes."
+        members: [
+            make_leaf_member(LeafSpec { id: "market", slug: "market", host_hint: "cloud-eu-nordic", dual_rail: "https://market.ce-net.com" }),
+            make_leaf_member(LeafSpec { id: "trana", slug: "trana", host_hint: "home-hub-mesh", dual_rail: "https://app.trana.app" }),
+            make_leaf_member(LeafSpec { id: "trust", slug: "trust", host_hint: "worker-edge-1", dual_rail: "" }),
+            make_leaf_member(LeafSpec { id: "agent-mesh", slug: "agent-mesh", host_hint: "worker-edge-1", dual_rail: "" }),
+            make_leaf_member(LeafSpec { id: "federate", slug: "federate", host_hint: "community-seed-eu", dual_rail: "" }),
+            make_leaf_member(LeafSpec { id: "merge", slug: "merge", host_hint: "community-seed-eu", dual_rail: "" }),
+            make_leaf_member(LeafSpec { id: "mobile-browser", slug: "mobile-browser", host_hint: "device-edge", dual_rail: "" }),
+            make_leaf_member(LeafSpec { id: "onboard", slug: "onboard", host_hint: "cloud-eu-nordic", dual_rail: "" }),
+        ]
+        edges: [
+            GroupEdge { edge_id: "e-onboard-market", caller_member_id: "onboard", target_member_id: "market", allowed_rights: [EdgeRight.CapRead, EdgeRight.CapInvoke], max_ttl_s: 86400, require_lock: .None },
+            GroupEdge { edge_id: "e-trana-trust", caller_member_id: "trana", target_member_id: "trust", allowed_rights: [EdgeRight.CapRead], max_ttl_s: 86400, require_lock: .None },
+            GroupEdge { edge_id: "e-market-trust", caller_member_id: "market", target_member_id: "trust", allowed_rights: [EdgeRight.CapRead, EdgeRight.CapInvoke], max_ttl_s: 86400, require_lock: .None },
+            GroupEdge { edge_id: "e-federate-merge", caller_member_id: "federate", target_member_id: "merge", allowed_rights: [EdgeRight.CapRead, EdgeRight.CapInvoke], max_ttl_s: 86400, require_lock: .None },
+            GroupEdge { edge_id: "e-mobile-agent-mesh", caller_member_id: "mobile-browser", target_member_id: "agent-mesh", allowed_rights: [EdgeRight.CapRead, EdgeRight.CapSubscribe], max_ttl_s: 86400, require_lock: .None },
+        ]
+        configs: [
+            GroupConfig { member_id: "*", deploy_region: "eu-north", replicas: 2, budget_cap_minor: 0, visibility: VisibilityTier.PublicOpenSource, fallback_mirrors: ["https://market.ce-net.com"], extra_kv: [] },
+        ]
+        revenue_splits: []
+        group_cid: ""
+        previous_group_cid: ""
+    }
+
+    let g2 = CapabilityGroup {
+        group_id: "group-global-supercomputer"
+        title: "Planetary Sandboxed Compute Network"
+        version: "1.0.0"
+        owner_did: "did:ce:ce00000000000001"
+        visibility: VisibilityTier.PublicOpenSource
+        description: "Sharded planetary WASM/GPU compute network with Byzantine 2-of-3 BLAKE3 quorum verification and metered escrow settled via ce://market."
+        members: [
+            make_leaf_member(LeafSpec { id: "supercomputer", slug: "supercomputer", host_hint: "compute-sched-1", dual_rail: "" }),
+            make_leaf_member(LeafSpec { id: "compute-market", slug: "compute-market", host_hint: "cloud-eu-nordic", dual_rail: "" }),
+            make_leaf_member(LeafSpec { id: "wasm-jobs", slug: "wasm-jobs", host_hint: "gpu-worker-pool", dual_rail: "" }),
+            make_leaf_member(LeafSpec { id: "federate", slug: "federate", host_hint: "community-seed-eu", dual_rail: "" }),
+            make_leaf_member(LeafSpec { id: "agent-mesh", slug: "agent-mesh", host_hint: "worker-edge-1", dual_rail: "" }),
+            make_leaf_member(LeafSpec { id: "market", slug: "market", host_hint: "cloud-eu-nordic", dual_rail: "https://market.ce-net.com" }),
+        ]
+        edges: [
+            GroupEdge { edge_id: "e-sc-wasm", caller_member_id: "supercomputer", target_member_id: "wasm-jobs", allowed_rights: [EdgeRight.CapInvoke, EdgeRight.CapRead], max_ttl_s: 3600, require_lock: .None },
+            GroupEdge { edge_id: "e-sc-cm", caller_member_id: "supercomputer", target_member_id: "compute-market", allowed_rights: [EdgeRight.CapRead, EdgeRight.CapInvoke], max_ttl_s: 3600, require_lock: .None },
+            GroupEdge { edge_id: "e-cm-market", caller_member_id: "compute-market", target_member_id: "market", allowed_rights: [EdgeRight.CapRead, EdgeRight.CapInvoke], max_ttl_s: 3600, require_lock: .None },
+            GroupEdge { edge_id: "e-mesh-federate", caller_member_id: "agent-mesh", target_member_id: "federate", allowed_rights: [EdgeRight.CapRead, EdgeRight.CapSubscribe], max_ttl_s: 86400, require_lock: .None },
+        ]
+        configs: [
+            GroupConfig { member_id: "*", deploy_region: "planetary", replicas: 3, budget_cap_minor: 0, visibility: VisibilityTier.PublicOpenSource, fallback_mirrors: [], extra_kv: [] },
+        ]
+        revenue_splits: []
+        group_cid: ""
+        previous_group_cid: ""
+    }
+
+    let g3 = CapabilityGroup {
+        group_id: "group-open-wechat-miniapp"
+        title: "Drop-In Mini-App Platform"
+        version: "1.0.0"
+        owner_did: "did:ce:ce00000000000001"
+        visibility: VisibilityTier.PublicOpenSource
+        description: "Open distributed mini-app stack embedding shared identity, isolated ce://trana threads, 0%-tax ce://market commerce, and 1-click app wrapping."
+        members: [
+            make_leaf_member(LeafSpec { id: "trana-sdk", slug: "trana-sdk", host_hint: "worker-edge-1", dual_rail: "" }),
+            make_leaf_member(LeafSpec { id: "trust", slug: "trust", host_hint: "worker-edge-1", dual_rail: "" }),
+            make_leaf_member(LeafSpec { id: "market", slug: "market", host_hint: "cloud-eu-nordic", dual_rail: "https://market.ce-net.com" }),
+            make_leaf_member(LeafSpec { id: "trana", slug: "trana", host_hint: "home-hub-mesh", dual_rail: "https://app.trana.app" }),
+            make_leaf_member(LeafSpec { id: "wrap", slug: "wrap", host_hint: "worker-edge-1", dual_rail: "" }),
+            make_leaf_member(LeafSpec { id: "mobile-browser", slug: "mobile-browser", host_hint: "device-edge", dual_rail: "" }),
+        ]
+        edges: [
+            GroupEdge { edge_id: "e-sdk-trust", caller_member_id: "trana-sdk", target_member_id: "trust", allowed_rights: [EdgeRight.CapRead], max_ttl_s: 86400, require_lock: .None },
+            GroupEdge { edge_id: "e-sdk-market", caller_member_id: "trana-sdk", target_member_id: "market", allowed_rights: [EdgeRight.CapRead, EdgeRight.CapInvoke], max_ttl_s: 86400, require_lock: .None },
+            GroupEdge { edge_id: "e-sdk-trana", caller_member_id: "trana-sdk", target_member_id: "trana", allowed_rights: [EdgeRight.CapRead, EdgeRight.CapSubscribe], max_ttl_s: 86400, require_lock: .None },
+            GroupEdge { edge_id: "e-wrap-market", caller_member_id: "wrap", target_member_id: "market", allowed_rights: [EdgeRight.CapInvoke], max_ttl_s: 3600, require_lock: .None },
+        ]
+        configs: [
+            GroupConfig { member_id: "*", deploy_region: "global-edge", replicas: 2, budget_cap_minor: 0, visibility: VisibilityTier.PublicOpenSource, fallback_mirrors: [], extra_kv: [] },
+        ]
+        revenue_splits: []
+        group_cid: ""
+        previous_group_cid: ""
+    }
+
+    let g4 = CapabilityGroup {
+        group_id: "group-hardware-factory-mesh"
+        title: "Autonomous Hardware, BOM & Factory Supply Chain"
+        version: "1.0.0"
+        owner_did: "did:ce:ce00000000000001"
+        visibility: VisibilityTier.PublicOpenSource
+        description: "End-to-end hardware engineering & factory sourcing network composing BOM/DFM auditing, verified supplier quotes, trust proofs, and conflict-free catalog merges."
+        members: [
+            make_leaf_member(LeafSpec { id: "market", slug: "market", host_hint: "cloud-eu-nordic", dual_rail: "https://market.ce-net.com" }),
+            make_leaf_member(LeafSpec { id: "bom-dfm", slug: "bom-dfm", host_hint: "cad-worker-1", dual_rail: "" }),
+            make_leaf_member(LeafSpec { id: "suppliers", slug: "suppliers", host_hint: "factory-bridge-cn-eu", dual_rail: "" }),
+            make_leaf_member(LeafSpec { id: "trana", slug: "trana", host_hint: "home-hub-mesh", dual_rail: "https://app.trana.app" }),
+            make_leaf_member(LeafSpec { id: "trust", slug: "trust", host_hint: "worker-edge-1", dual_rail: "" }),
+            make_leaf_member(LeafSpec { id: "merge", slug: "merge", host_hint: "community-seed-eu", dual_rail: "" }),
+        ]
+        edges: [
+            GroupEdge { edge_id: "e-bom-suppliers", caller_member_id: "bom-dfm", target_member_id: "suppliers", allowed_rights: [EdgeRight.CapRead, EdgeRight.CapInvoke], max_ttl_s: 86400, require_lock: .None },
+            GroupEdge { edge_id: "e-suppliers-trust", caller_member_id: "suppliers", target_member_id: "trust", allowed_rights: [EdgeRight.CapRead], max_ttl_s: 86400, require_lock: .None },
+            GroupEdge { edge_id: "e-suppliers-market", caller_member_id: "suppliers", target_member_id: "market", allowed_rights: [EdgeRight.CapRead, EdgeRight.CapInvoke], max_ttl_s: 86400, require_lock: .None },
+            GroupEdge { edge_id: "e-suppliers-merge", caller_member_id: "suppliers", target_member_id: "merge", allowed_rights: [EdgeRight.CapRead, EdgeRight.CapInvoke], max_ttl_s: 86400, require_lock: .None },
+        ]
+        configs: [
+            GroupConfig { member_id: "*", deploy_region: "eu-asia-bridge", replicas: 2, budget_cap_minor: 0, visibility: VisibilityTier.PublicOpenSource, fallback_mirrors: [], extra_kv: [] },
+        ]
+        revenue_splits: []
+        group_cid: ""
+        previous_group_cid: ""
+    }
+
+    let g5 = CapabilityGroup {
+        group_id: "group-zero-central-community-host"
+        title: "Sovereign Community Node & Market Mirror"
+        version: "1.0.0"
+        owner_did: "did:ce:ce00000000000001"
+        visibility: VisibilityTier.PublicOpenSource
+        description: "Permissionless community host & independent ce://market mirror requiring zero central founder approval — works on any home server, VPS, Tailscale, or Cloudflare node."
+        members: [
+            make_leaf_member(LeafSpec { id: "federate", slug: "federate", host_hint: "community-host-any", dual_rail: "" }),
+            make_leaf_member(LeafSpec { id: "merge", slug: "merge", host_hint: "community-host-any", dual_rail: "" }),
+            make_leaf_member(LeafSpec { id: "agent-mesh", slug: "agent-mesh", host_hint: "community-host-any", dual_rail: "" }),
+            make_leaf_member(LeafSpec { id: "market", slug: "market", host_hint: "community-host-any", dual_rail: "https://market.ce-net.com" }),
+            make_leaf_member(LeafSpec { id: "trana", slug: "trana", host_hint: "community-host-any", dual_rail: "https://app.trana.app" }),
+            make_leaf_member(LeafSpec { id: "public-bridge", slug: "public-bridge", host_hint: "community-host-any", dual_rail: "" }),
+        ]
+        edges: [
+            GroupEdge { edge_id: "e-fed-merge", caller_member_id: "federate", target_member_id: "merge", allowed_rights: [EdgeRight.CapRead, EdgeRight.CapInvoke], max_ttl_s: 86400, require_lock: .None },
+            GroupEdge { edge_id: "e-fed-market", caller_member_id: "federate", target_member_id: "market", allowed_rights: [EdgeRight.CapRead, EdgeRight.CapSubscribe], max_ttl_s: 86400, require_lock: .None },
+            GroupEdge { edge_id: "e-bridge-trana", caller_member_id: "public-bridge", target_member_id: "trana", allowed_rights: [EdgeRight.CapRead], max_ttl_s: 86400, require_lock: .None },
+            GroupEdge { edge_id: "e-mesh-fed", caller_member_id: "agent-mesh", target_member_id: "federate", allowed_rights: [EdgeRight.CapRead, EdgeRight.CapInvoke], max_ttl_s: 86400, require_lock: .None },
+        ]
+        configs: [
+            GroupConfig { member_id: "*", deploy_region: "sovereign-any", replicas: 1, budget_cap_minor: 0, visibility: VisibilityTier.PublicOpenSource, fallback_mirrors: ["https://market.ce-net.com"], extra_kv: [] },
+        ]
+        revenue_splits: []
+        group_cid: ""
+        previous_group_cid: ""
+    }
+
+    [g1, g2, g3, g4, g5]
+}
