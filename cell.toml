@@ -2,7 +2,7 @@
 id = "cell:ce.groups@1.0.0"
 name = "ce-groups-blood"
 version = "1.0.0"
-license = "MIT OR Apache-2.0"
+license = "MIT"
 engine = "pure-blood-0.0.26"
 protocol = "TRANA-CAP-CONTENT-1.0"
 group_standard = "CE-GROUPS-AGGREGATOR-1.0"

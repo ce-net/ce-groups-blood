@@ -34,4 +34,4 @@ ce-market-cli install-bundle group-new-internet-os --version 1.0.0
 
 ## License
 
-Dual-licensed under `MIT OR Apache-2.0`.
+Licensed under the enterprise-friendly `MIT` License.

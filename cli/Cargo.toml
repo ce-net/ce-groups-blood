@@ -2,7 +2,7 @@
 name = "ce-group-apply"
 version = "1.0.0"
 edition = "2021"
-license = "MIT OR Apache-2.0"
+license = "MIT"
 description = "1-command CE-Net GROUPS & Distributed Capability Aggregator CLI (paired with Pure Blood 0.0.26 cell:ce.groups@1.0.0)"
 
 [[bin]]

@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.0.1] - 2026-12-30
+
+### Changed
+- Aligned repository, cell DNA, capability manifest, and CLI metadata cleanly to the enterprise-friendly `MIT` License while keeping 100% Pure Blood `0.0.26` core/engine/cell logic (zero Python/Node core logic).
+
 ## [1.0.0] - 2026-12-30
 
 ### Added

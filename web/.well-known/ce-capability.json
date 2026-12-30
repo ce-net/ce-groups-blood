@@ -13,7 +13,7 @@
   "version": "1.0.0",
   "engine": "pure-blood-0.0.26",
   "standard": "CE-GROUPS-AGGREGATOR-1.0",
-  "license": "MIT OR Apache-2.0",
+  "license": "MIT",
   "catalog_path": "/api/trana/catalog",
   "embed_supported": true,
   "languages": ["en"],
